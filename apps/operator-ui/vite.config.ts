@@ -1,5 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
+import { demoAuth } from "./demo-auth";
 
 const proxy = (target: string, prefix: string) => ({
   target,
@@ -8,7 +9,7 @@ const proxy = (target: string, prefix: string) => ({
 });
 
 export default defineConfig({
-  plugins: [react()],
+  plugins: [react(), demoAuth()],
   css: { postcss: { plugins: [] } },
   server: {
     host: "0.0.0.0",

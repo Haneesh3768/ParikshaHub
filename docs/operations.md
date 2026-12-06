@@ -17,7 +17,7 @@ Run type checks and tests with `pnpm check`, `pnpm --filter @parikshahub/candida
 
 - Candidate API: port 3001; owns the candidate/payment database and signed gateway callbacks.
 - Examination API: port 3002; owns its database and allocation, admit-card, scan, and scoring routes.
-- Local React/Vite operator UI: `http://localhost:5173/`; a separate Compose service that proxies requests to the APIs. It reads the local APIs and records scan review decisions. It has no login and is not for public exposure.
+- Local React/Vite demo UI: `http://localhost:5173/`; it provides candidate, board-admin, operations, and department demo accounts. Its Vite server issues signed HttpOnly sessions and checks role access before proxying API requests. Compose binds API and infrastructure ports to host loopback; the UI is the only externally reachable port by default.
 - Integration API: port 3003; hosts the signed gateway simulator.
 - Candidate PostgreSQL: host port 5433. Examination PostgreSQL: host port 5434.
 - RabbitMQ management: port 15672. Redis: 6379. SeaweedFS S3: 8333.
@@ -43,4 +43,4 @@ No provider/region or deployment shape has been chosen, so a monthly cloud cost 
 
 ## Security and alerts still required
 
-There is no login or role authorization. Local default passwords and simulator secrets are not production credentials. Before deployment, add candidate/department/operator auth, secret management, TLS, request limits, PII access audit, backups, and retention policies. Alert on outbox age, queue depth/DLQ growth, expired/retried admit-card jobs, scan quarantine count, database health, and object-store errors. Do not expose these services publicly until those controls exist.
+Demo login is not production identity management: accounts are shared, synthetic candidate and department records are not scoped to an owner, and operational actions are intended for assessment data. Before any public hosting, replace all demo passwords and the signing secret, terminate traffic with TLS, enable secure cookies, and expose only the UI proxy. Before real candidate use, add individual accounts, candidate/department record ownership, PII access auditing, backups, and retention policies. Alert on outbox age, queue depth/DLQ growth, expired/retried admit-card jobs, scan quarantine count, database health, and object-store errors.

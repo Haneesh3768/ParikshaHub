@@ -10,9 +10,20 @@ Requirements: Docker with Docker Compose.
 
     docker compose up --build -d
 
-PostgreSQL is available on localhost:5433. Candidate, examination, and integration APIs expose the health route on ports 3001, 3002, and 3003. Open the React/Vite operator UI at http://localhost:5173/ to inspect service health, allocation/card status, scan quarantine reviews, payment/result lookups, scoring, notifications, and scenario commands. RabbitMQ management is at http://localhost:15672 (local credentials: pariksha / local-only-change-me). The local S3-compatible endpoint is at http://localhost:8333.
+Open the React/Vite demo at http://localhost:5173/. It asks you to sign in with one of the role accounts below. API, database, broker, Redis, and object-store host ports are bound to localhost so remote browsers must go through the authenticated UI proxy.
 
-The UI runs as its own Vite service and proxies API requests through the Compose network.
+The UI runs as its own Vite service and proxies API requests through the Compose network. Local API health routes remain available on localhost ports 3001, 3002, and 3003 for scenario runners. PostgreSQL is on localhost:5433 and RabbitMQ management is at http://localhost:15672 (local credentials: pariksha / local-only-change-me); the S3-compatible endpoint is at http://localhost:8333.
+
+### Demo role accounts
+
+| Role | Username | Local demo password | Dashboard access |
+|---|---|---|---|
+| Candidate | `candidate` | `demo-candidate` | Payment and result lookup |
+| Board Admin | `board-admin` | `demo-board` | Allocation, scoring, publication, and demo scenarios |
+| Operations | `operations` | `demo-operations` | Service/job overview, scan review, and delivery status |
+| Department | `department` | `demo-department` | Published result lookup |
+
+The Vite server issues an eight-hour, signed, HttpOnly SameSite session cookie and enforces role access on proxied API routes. These are shared demo accounts over synthetic records, not production identity management; candidate and department record-level ownership is not implemented. Before putting the demo on a public host, replace `DEMO_AUTH_SECRET` and all four passwords, set `DEMO_AUTH_COOKIE_SECURE=true` behind HTTPS, and provide the resulting credentials to reviewers. Copy `.env.example` to `.env` to override the local Compose defaults.
 
 Stop containers and keep local data:
 
@@ -127,4 +138,4 @@ Scale the scan-validation consumer with `docker compose up --scale scan-validati
 - [Operations and capacity notes](docs/operations.md)
 - [Implementation plan and phase status](IMPLEMENTATION_PLAN.md)
 
-This repository is not deployed publicly. The operator dashboard and APIs have no login or role authorization; it is for local demo data only. A walkthrough video is still outstanding. Do not expose the stack or use the default credentials for production.
+The repository is not currently deployed publicly. The local demo has role sign-in at the UI proxy, but it is not production identity management and uses synthetic records only. A walkthrough video is still outstanding.

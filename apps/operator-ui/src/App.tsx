@@ -1,6 +1,8 @@
 ﻿import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
 
 type Page = "overview" | "scans" | "lookup" | "exam-ops" | "scenarios";
+type DemoRole = "candidate" | "board_admin" | "operations" | "department";
+type DemoUser = { username: string; role: DemoRole };
 type Json = Record<string, any>;
 type ServiceState = { name: string; url: string; ok: boolean; detail?: string };
 
@@ -42,8 +44,27 @@ function Icon({ name }: { name: IconName }) {
   </svg>;
 }
 
+function Login({ onLogin }: { onLogin: (user: DemoUser) => void }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError("");
+    const values = Object.fromEntries(new FormData(event.currentTarget).entries());
+    try {
+      const response = await fetch("/auth/login", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(values) });
+      const body = await response.json();
+      if (!response.ok) throw new Error(body.error === "invalid_demo_credentials" ? "That username and password do not match." : body.error ?? "Sign in failed.");
+      onLogin(body as DemoUser);
+    } catch (reason) { setError(reason instanceof Error ? reason.message : "Sign in failed."); }
+    finally { setBusy(false); }
+  }
+  return <main className="login-page"><section className="login-card"><div className="brand login-brand"><div className="brand-mark">P</div><div><b>ParikshaHub</b><small>Assessment demo</small></div></div><h1>Sign in to the demo</h1><p>Choose a role account to open its dashboard.</p><form className="login-form" onSubmit={(event) => void submit(event)}><label>Username<select name="username" defaultValue="candidate"><option value="candidate">Candidate</option><option value="board-admin">Board Admin</option><option value="operations">Operations</option><option value="department">Department</option></select></label><label>Password<input name="password" type="password" autoComplete="current-password" required /></label>{error && <div className="login-error" role="alert">{error}</div>}<button className="button primary" disabled={busy}>{busy ? "Signing in..." : "Sign in"}</button></form><details className="demo-credentials"><summary>Show local demo credentials</summary><p>Candidate: <code>candidate / demo-candidate</code></p><p>Board Admin: <code>board-admin / demo-board</code></p><p>Operations: <code>operations / demo-operations</code></p><p>Department: <code>department / demo-department</code></p></details><small className="login-footnote">Synthetic assessment data only. These shared demo accounts are not for real candidate records.</small></section></main>;
+}
+
 function App() {
   const [page, setPage] = useState<Page>("overview");
+  const [user, setUser] = useState<DemoUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [services, setServices] = useState<ServiceState[]>([]);
   const [allocation, setAllocation] = useState<Json | null>(null);
   const [cards, setCards] = useState<Json | null>(null);
@@ -89,38 +110,61 @@ function App() {
 
   const refreshAll = useCallback(async () => {
     setLoading(true);
-    await Promise.all([refreshHealth(), refreshAllocation(), refreshQuarantine()]);
+    await refreshHealth();
+    if (user && (user.role === "board_admin" || user.role === "operations")) await Promise.all([refreshAllocation(), refreshQuarantine()]);
     setLoading(false);
-  }, [refreshHealth, refreshAllocation, refreshQuarantine]);
+  }, [refreshHealth, refreshAllocation, refreshQuarantine, user]);
 
   function notify(message: string) {
     setToast(message);
     window.setTimeout(() => setToast(""), 2800);
   }
 
-  useEffect(() => { void refreshAll(); }, [refreshAll]);
+  useEffect(() => {
+    let active = true;
+    void fetch("/auth/session").then(async (response) => response.ok ? response.json() as Promise<DemoUser> : null).then((session) => { if (active && session) { setUser(session); if (session.role === "candidate" || session.role === "department") setPage("lookup"); } }).catch(() => undefined).finally(() => { if (active) setAuthLoading(false); });
+    return () => { active = false; };
+  }, []);
+  useEffect(() => { if (user) void refreshAll(); }, [refreshAll, user]);
+
+  async function signOut() {
+    await fetch("/auth/logout", { method: "POST" });
+    setUser(null); setPage("overview"); setServices([]); setAllocation(null); setCards(null); setQuarantine([]);
+  }
+  function signedIn(nextUser: DemoUser) {
+    setUser(nextUser);
+    setPage(nextUser.role === "candidate" || nextUser.role === "department" ? "lookup" : "overview");
+  }
 
   const title: Record<Page, string> = {
     overview: "Operations overview", scans: "Scan quarantine review", lookup: "Candidate lookup",
     "exam-ops": "Exam operations", scenarios: "Demo scenarios",
   };
 
+  if (authLoading) return <main className="login-page"><div className="login-loading">Loading demo session...</div></main>;
+  if (!user) return <Login onLogin={signedIn} />;
+
+  const navigation: [Page, IconName, string, DemoRole[]][] = ([
+    ["overview", "overview", "Overview", ["board_admin", "operations"]],
+    ["scans", "scans", "Scan review", ["operations"]],
+    ["lookup", "search", user.role === "department" ? "Department results" : "Candidate lookup", ["candidate", "department"]],
+    ["exam-ops", "exam", "Exam operations", ["board_admin", "operations"]],
+    ["scenarios", "scenarios", "Demo scenarios", ["board_admin", "operations"]],
+  ] as [Page, IconName, string, DemoRole[]][]).filter(([, , , roles]) => roles.includes(user.role));
+
   return <div className="app-shell">
     <aside className="sidebar">
       <div className="brand"><div className="brand-mark">P</div><div><b>ParikshaHub</b><small>Operations console</small></div></div>
       <div className="nav-label">Workspace</div>
-      <nav>{([
-        ["overview", "overview", "Overview"], ["scans", "scans", "Scan review"], ["lookup", "search", "Candidate lookup"],
-        ["exam-ops", "exam", "Exam operations"], ["scenarios", "scenarios", "Demo scenarios"],
-      ] as [Page, IconName, string][]).map(([key, icon, label]) => <button key={key} className={page === key ? "nav-item active" : "nav-item"} onClick={() => setPage(key)}><span className="nav-icon"><Icon name={icon} /></span>{label}</button>)}</nav>
-      <div className="side-note">Local demo data<br />No sign-in configured</div>
+      <nav>{navigation.map(([key, icon, label]) => <button key={key} className={page === key ? "nav-item active" : "nav-item"} onClick={() => setPage(key)}><span className="nav-icon"><Icon name={icon} /></span>{label}</button>)}</nav>
+      <div className="side-note">Signed in as<br /><b>{user.username}</b><br />{user.role.replace("_", " ")}</div>
     </aside>
     <main className="main">
-      <header className="topbar"><div><small>ParikshaHub / {title[page]}</small><h1>{title[page]}</h1></div><div className="top-actions"><span className="local-pill">LOCAL DEMO</span><button className="button" onClick={() => void refreshAll()}><Icon name="refresh" />{loading ? "Refreshing..." : "Refresh"}</button></div></header>
+      <header className="topbar"><div><small>ParikshaHub / {title[page]}</small><h1>{title[page]}</h1></div><div className="top-actions"><span className="local-pill">{user.role.replace("_", " ")}</span><button className="button" onClick={() => void refreshAll()}><Icon name="refresh" />{loading ? "Refreshing..." : "Refresh"}</button><button className="button" onClick={() => void signOut()}>Sign out</button></div></header>
       <div className="content">
         {page === "overview" && <Overview services={services} allocation={allocation} cards={cards} quarantine={quarantine} onRefreshAllocation={() => void refreshAllocation()} />}
         {page === "scans" && <ScanReview items={quarantine} onRefresh={() => void refreshQuarantine()} onToast={notify} />}
-        {page === "lookup" && <CandidateLookup />}
+        {page === "lookup" && <CandidateLookup role={user.role} />}
         {page === "exam-ops" && <ExamOperations onToast={notify} />}
         {page === "scenarios" && <ScenarioList onToast={notify} />}
       </div>
@@ -192,7 +236,7 @@ function ScanReview({ items, onRefresh, onToast }: { items: Json[]; onRefresh: (
   </>;
 }
 
-function CandidateLookup() {
+function CandidateLookup({ role }: { role: DemoRole }) {
   const [payment, setPayment] = useState<unknown>(null);
   const [result, setResult] = useState<unknown>(null);
   const [busy, setBusy] = useState("");
@@ -209,8 +253,8 @@ function CandidateLookup() {
     } catch (error) { mode === "payment" ? setPayment({ error: error instanceof Error ? error.message : "Lookup failed" }) : setResult({ error: error instanceof Error ? error.message : "Lookup failed" }); }
     finally { setBusy(""); }
   }
-  return <><PageIntro title="Candidate lookup" description="Check a local payment intent or a published candidate result." />
-    <div className="two-col"><Panel title="Payment status" subtitle="Use the payment-intent ID printed by the payment scenario, or select application ID."><form className="stack-form" onSubmit={(event) => void lookup(event, "payment")}><label>Look up using<select value={paymentIdType} onChange={event => setPaymentIdType(event.target.value)}><option value="intent">Payment intent ID</option><option value="application">Application ID</option></select></label><label>{paymentIdType === "intent" ? "Payment intent ID" : "Application ID"}<input name="paymentId" placeholder="UUID shown in scenario output" required /></label><button className="button primary" disabled={busy === "payment"}>{busy === "payment" ? "Checking..." : "Check payment"}</button></form>{payment !== null ? <pre className="json-box">{jsonText(payment)}</pre> : null}</Panel>
+  return <><PageIntro title={role === "department" ? "Department results" : "Candidate portal"} description={role === "department" ? "Inspect the published result read model for this demo exam." : "Check a local payment intent or a published candidate result."} />
+    <div className={role === "candidate" ? "two-col" : "single-col"}>{role === "candidate" && <Panel title="Payment status" subtitle="Use the payment-intent ID printed by the payment scenario, or select application ID."><form className="stack-form" onSubmit={(event) => void lookup(event, "payment")}><label>Look up using<select value={paymentIdType} onChange={event => setPaymentIdType(event.target.value)}><option value="intent">Payment intent ID</option><option value="application">Application ID</option></select></label><label>{paymentIdType === "intent" ? "Payment intent ID" : "Application ID"}<input name="paymentId" placeholder="UUID shown in scenario output" required /></label><button className="button primary" disabled={busy === "payment"}>{busy === "payment" ? "Checking..." : "Check payment"}</button></form>{payment !== null ? <pre className="json-box">{jsonText(payment)}</pre> : null}</Panel>}
       <Panel title="Published result" subtitle="Run pnpm scenario:scoring-recovery-results, then paste its examCode and candidateId here."><form className="stack-form" onSubmit={(event) => void lookup(event, "result")}><label>Exam code<input name="examCode" placeholder="Copy examCode from scenario output" required /></label><label>Candidate ID<input name="candidateId" placeholder="Copy candidateId from scenario output" required /></label><button className="button primary" disabled={busy === "result"}>{busy === "result" ? "Searching..." : "Find result"}</button></form>{result !== null ? <pre className="json-box">{jsonText(result)}</pre> : null}</Panel></div>
   </>;
 }

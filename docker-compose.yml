@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: local-only-change-me
       POSTGRES_DB: parikshahub
     ports:
-      - "5433:5432"
+      - "127.0.0.1:5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -24,7 +24,7 @@ services:
       POSTGRES_PASSWORD: local-only-change-me
       POSTGRES_DB: pariksha_examination
     ports:
-      - "5434:5432"
+      - "127.0.0.1:5434:5432"
     volumes:
       - examination_db_data:/var/lib/postgresql/data
     healthcheck:
@@ -38,8 +38,8 @@ services:
       RABBITMQ_DEFAULT_USER: pariksha
       RABBITMQ_DEFAULT_PASS: local-only-change-me
     ports:
-      - "5672:5672"
-      - "15672:15672"
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
     healthcheck:
       test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
       interval: 5s
@@ -49,7 +49,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     volumes:
       - redis_data:/data
     healthcheck:
@@ -62,9 +62,9 @@ services:
     image: chrislusf/seaweedfs:latest
     command: ["server", "-s3", "-filer", "-volume.max=0", "-s3.port=8333", "-ip.bind=0.0.0.0"]
     ports:
-      - "8333:8333"
-      - "9333:9333"
-      - "8888:8888"
+      - "127.0.0.1:8333:8333"
+      - "127.0.0.1:9333:9333"
+      - "127.0.0.1:8888:8888"
     volumes:
       - object_store_data:/data
 
@@ -80,7 +80,7 @@ services:
       S3_ENDPOINT: http://object-store:8333
       PAYMENT_WEBHOOK_SECRET: local-payment-webhook-secret-change-me
     ports:
-      - "3001:3001"
+      - "127.0.0.1:3001:3001"
     depends_on:
       postgres: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
@@ -107,7 +107,7 @@ services:
       S3_SECRET_ACCESS_KEY: admin
       QR_SIGNING_SECRET: local-qr-secret-change-me
     ports:
-      - "3002:3002"
+      - "127.0.0.1:3002:3002"
     depends_on:
       examination-db: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
@@ -230,7 +230,7 @@ services:
       S3_ENDPOINT: http://object-store:8333
       PAYMENT_WEBHOOK_SECRET: local-payment-webhook-secret-change-me
     ports:
-      - "3003:3003"
+      - "127.0.0.1:3003:3003"
     depends_on:
       postgres: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
@@ -251,6 +251,12 @@ services:
       EXAMINATION_API_URL: http://examination-api:3002
       CANDIDATE_API_URL: http://candidate-api:3001
       INTEGRATION_API_URL: http://integration-api:3003
+      DEMO_AUTH_SECRET: ${DEMO_AUTH_SECRET:-local-demo-auth-secret-change-before-public-deployment}
+      DEMO_CANDIDATE_PASSWORD: ${DEMO_CANDIDATE_PASSWORD:-demo-candidate}
+      DEMO_BOARD_ADMIN_PASSWORD: ${DEMO_BOARD_ADMIN_PASSWORD:-demo-board}
+      DEMO_OPERATIONS_PASSWORD: ${DEMO_OPERATIONS_PASSWORD:-demo-operations}
+      DEMO_DEPARTMENT_PASSWORD: ${DEMO_DEPARTMENT_PASSWORD:-demo-department}
+      DEMO_AUTH_COOKIE_SECURE: ${DEMO_AUTH_COOKIE_SECURE:-false}
     ports:
       - "5173:5173"
     depends_on:

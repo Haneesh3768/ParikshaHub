@@ -1,0 +1,38 @@
+.login-page {
+  min-height: 100vh;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: radial-gradient(circle at 20% 10%, #e6edff, transparent 34%), #f3f6fa;
+}
+
+.login-card {
+  width: min(100%, 430px);
+  padding: 30px;
+  background: #fff;
+  border: 1px solid #e1e7ef;
+  border-radius: 16px;
+  box-shadow: 0 20px 60px #16233b12;
+}
+
+.login-brand { padding: 0; margin-bottom: 30px; color: #182437; }
+.login-card h1 { margin: 0 0 6px; font: 750 23px Manrope, sans-serif; }
+.login-card > p { margin: 0 0 22px; color: #6d7b8f; font-size: 13px; }
+.login-form { display: grid; gap: 13px; }
+.login-form label { display: grid; gap: 6px; color: #6d7b8f; font-size: 11px; font-weight: 700; }
+.login-form input,.login-form select { width: 100%; padding: 10px 11px; border: 1px solid #d7dfeb; border-radius: 8px; background: #fff; color: #182437; font: inherit; }
+.login-form input:focus,.login-form select:focus { outline: 2px solid #315be833; border-color: #7994f5; }
+.login-form button { justify-content: center; margin-top: 3px; padding: 10px 12px; }
+.login-error { padding: 9px 10px; border-radius: 7px; background: #fff0f1; color: #b33e48; font-size: 11px; }
+.demo-credentials { margin-top: 20px; padding-top: 14px; border-top: 1px solid #e8edf4; color: #53647a; font-size: 11px; }
+.demo-credentials summary { cursor: pointer; font-weight: 700; }
+.demo-credentials p { margin: 10px 0 0; }
+.login-footnote { display: block; margin-top: 20px; color: #8796ab; font-size: 10px; line-height: 1.5; }
+.login-loading { color: #53647a; font-size: 13px; }
+
+.single-col { max-width: 900px; }
+
+@media(max-width:520px) {
+  .login-page { padding: 14px; }
+  .login-card { padding: 22px; }
+}
