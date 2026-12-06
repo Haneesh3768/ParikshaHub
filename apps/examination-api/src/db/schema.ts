@@ -27,6 +27,12 @@ export const scanBatches = pgTable("scan_batches", {
 export const scanChunks = pgTable("scan_chunks", {
   id: uuid("id").defaultRandom().primaryKey(), batchId: uuid("batch_id").notNull().references(() => scanBatches.id), chunkIndex: integer("chunk_index").notNull(), checksum: text("checksum").notNull(), objectKey: text("object_key").notNull(), contentType: text("content_type").notNull(), byteLength: integer("byte_length").notNull(), validImage: boolean("valid_image").notNull(), verifiedAt: timestamp("verified_at", { withTimezone: true }), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [uniqueIndex("scan_batch_chunk_unique").on(t.batchId, t.chunkIndex)]);
+export const scanOperatorAlerts = pgTable("scan_operator_alerts", {
+  id: uuid("id").defaultRandom().primaryKey(), batchId: uuid("batch_id").notNull().references(() => scanBatches.id), status: text("status").notNull().default("pending"), acknowledgedBy: text("acknowledged_by"), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(), acknowledgedAt: timestamp("acknowledged_at", { withTimezone: true }),
+}, (t) => [uniqueIndex("scan_operator_alert_batch_unique").on(t.batchId)]);
+export const scanQuarantineReviews = pgTable("scan_quarantine_reviews", {
+  id: uuid("id").defaultRandom().primaryKey(), batchId: uuid("batch_id").notNull().references(() => scanBatches.id), idempotencyKey: text("idempotency_key").notNull().unique(), reviewerId: text("reviewer_id").notNull(), decision: text("decision").notNull(), note: text("note").notNull(), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
 export const answerKeyVersions = pgTable("answer_key_versions", {
   id: uuid("id").defaultRandom().primaryKey(), examCode: text("exam_code").notNull(), version: integer("version").notNull(), key: jsonb("answer_key").$type<Record<string, { answer: string | string[]; marks: number; dropped?: boolean }>>().notNull(), normalizationVersion: text("normalization_version").notNull(), scorerVersion: text("scorer_version").notNull(), changeReason: text("change_reason").notNull(), isCurrent: boolean("is_current").notNull().default(false), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [uniqueIndex("answer_key_exam_version_unique").on(t.examCode, t.version)]);

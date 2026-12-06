@@ -324,12 +324,36 @@ paths:
   /scans/quarantine:
     get:
       servers: [{ url: http://localhost:3002 }]
-      summary: Read paginated quarantined scan batches for operator review
+      summary: Read quarantined batches, pending operator alerts, chunks, and review history
       parameters:
         - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
         - { in: query, name: offset, schema: { type: integer, minimum: 0, default: 0 } }
       responses:
         "200": { description: Quarantine queue page }
+  /scans/batches/{batchId}/reviews:
+    post:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Record an idempotent operator review of a quarantined batch
+      parameters:
+        - { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [idempotencyKey, reviewerId, decision, note]
+              properties:
+                idempotencyKey: { type: string }
+                reviewerId: { type: string }
+                decision: { type: string, enum: [rescan_requested, confirmed_unreadable] }
+                note: { type: string, minLength: 3 }
+      responses:
+        "201": { description: Review recorded and alert acknowledged }
+        "200": { description: Idempotent review replay }
+        "400": { description: Invalid review request }
+        "404": { description: Batch not found }
+        "409": { description: Batch is not quarantined or idempotency payload conflicts }
   /scans/batches/{batchId}/complete:
     post:
       servers: [{ url: http://localhost:3002 }]

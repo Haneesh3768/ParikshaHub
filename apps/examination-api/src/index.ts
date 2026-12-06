@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import express from "express";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db, pool } from "./db/client.js";
-import { allocationRuns, admitCardJobs, admitCards, answerKeyVersions, candidateNotifications, candidatePhotos, candidateSubmissions, centerCancellations, manualReviewItems, notificationJobs, notificationRateLimits, resultPublications, resultReadModel, scanBatches, scanChunks, scanOutboxEvents, scoreJobs, scoreRevisions, seatAllocations } from "./db/schema.js";
+import { allocationRuns, admitCardJobs, admitCards, answerKeyVersions, candidateNotifications, candidatePhotos, candidateSubmissions, centerCancellations, manualReviewItems, notificationJobs, notificationRateLimits, resultPublications, resultReadModel, scanBatches, scanChunks, scanOperatorAlerts, scanOutboxEvents, scanQuarantineReviews, scoreJobs, scoreRevisions, seatAllocations } from "./db/schema.js";
 import { allocateSeats, type AllocationInput } from "./allocation/allocation-domain.js";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { scoreSubmission, sha256, type AnswerKey, type SubmissionAnswers } from "./scoring/scoring-domain.js";
@@ -180,16 +180,53 @@ app.put("/scans/batches/:batchId/chunks/:chunkIndex", express.raw({ type: "appli
   if (batch.status !== "receiving") return res.status(409).json({ error: "batch_is_not_receiving", status: batch.status });
   const valid = isValidImage(bytes, contentType); const objectKey = `${valid ? "scan-batches" : "scan-quarantine"}/${batch.id}/chunk-${chunkIndex}-${checksum}`;
   await scanS3.send(new PutObjectCommand({ Bucket: scanBucket, Key: objectKey, Body: bytes, ContentType: contentType || "application/octet-stream" }));
-  const chunk = await db.transaction(async (tx) => { const [stored] = await tx.insert(scanChunks).values({ batchId: batch.id, chunkIndex, checksum, objectKey, contentType: contentType || "application/octet-stream", byteLength: bytes.length, validImage: valid }).onConflictDoNothing().returning(); if (stored) await tx.insert(scanOutboxEvents).values({ eventType: "scan.chunk.received", schemaVersion: 1, payload: { batchId: batch.id, chunkIndex, checksum, objectKey } }); return stored; });
-  if (!valid) { console.warn(JSON.stringify({ event: "scan_chunk_quarantined", batchId: batch.id, chunkIndex, checksum })); await db.update(scanBatches).set({ status: "quarantined", quarantineReason: "unsupported_or_corrupt_image_header" }).where(eq(scanBatches.id, batch.id)); return res.status(422).json({ error: "corrupt_image_quarantined", chunkId: chunk?.id ?? null }); }
+  const chunk = await db.transaction(async (tx) => {
+    const [stored] = await tx.insert(scanChunks).values({ batchId: batch.id, chunkIndex, checksum, objectKey, contentType: contentType || "application/octet-stream", byteLength: bytes.length, validImage: valid }).onConflictDoNothing().returning();
+    if (stored) await tx.insert(scanOutboxEvents).values({ eventType: "scan.chunk.received", schemaVersion: 1, payload: { batchId: batch.id, chunkIndex, checksum, objectKey } });
+    if (stored && !valid) {
+      await tx.update(scanBatches).set({ status: "quarantined", quarantineReason: "unsupported_or_corrupt_image_header" }).where(eq(scanBatches.id, batch.id));
+      await tx.insert(scanOperatorAlerts).values({ batchId: batch.id, status: "pending" }).onConflictDoNothing();
+    }
+    return stored;
+  });
+  if (!valid) { console.warn(JSON.stringify({ event: "scan_chunk_quarantined", batchId: batch.id, chunkIndex, checksum })); return res.status(422).json({ error: "corrupt_image_quarantined", chunkId: chunk?.id ?? null }); }
   if (!chunk) { const [stored] = await db.select().from(scanChunks).where(and(eq(scanChunks.batchId, batch.id), eq(scanChunks.chunkIndex, chunkIndex))).limit(1); if (stored?.checksum !== checksum) return res.status(409).json({ error: "chunk_already_uploaded_with_different_checksum" }); return res.status(200).json({ chunk: stored, replayed: true, batchStatus: batch.status }); }
   res.status(201).json({ chunk, replayed: false, batchStatus: batch.status });
 });
 app.get("/scans/quarantine", async (req, res) => {
   const limit = Math.max(1, Math.min(100, Number(req.query.limit ?? 50))); const offset = Math.max(0, Number(req.query.offset ?? 0));
   const batches = await db.select().from(scanBatches).where(eq(scanBatches.status, "quarantined")).orderBy(asc(scanBatches.createdAt)).limit(limit).offset(offset);
-  const items = await Promise.all(batches.map(async (batch) => ({ batch, chunks: await db.select().from(scanChunks).where(eq(scanChunks.batchId, batch.id)).orderBy(asc(scanChunks.chunkIndex)) })));
+  const items = await Promise.all(batches.map(async (batch) => {
+    const [alert] = await db.select().from(scanOperatorAlerts).where(eq(scanOperatorAlerts.batchId, batch.id)).limit(1);
+    const reviews = await db.select().from(scanQuarantineReviews).where(eq(scanQuarantineReviews.batchId, batch.id)).orderBy(asc(scanQuarantineReviews.createdAt));
+    const chunks = await db.select().from(scanChunks).where(eq(scanChunks.batchId, batch.id)).orderBy(asc(scanChunks.chunkIndex));
+    return { batch, alert: alert ?? null, reviews, chunks };
+  }));
   res.json({ items, limit, offset });
+});
+app.post("/scans/batches/:batchId/reviews", async (req, res) => {
+  const { idempotencyKey, reviewerId, decision, note } = req.body ?? {};
+  if (typeof idempotencyKey !== "string" || !idempotencyKey.trim() || typeof reviewerId !== "string" || !reviewerId.trim() || !["rescan_requested", "confirmed_unreadable"].includes(decision) || typeof note !== "string" || note.trim().length < 3) return res.status(400).json({ error: "idempotencyKey_reviewerId_valid_decision_and_note_required" });
+  const [batch] = await db.select().from(scanBatches).where(eq(scanBatches.id, req.params.batchId)).limit(1);
+  if (!batch) return res.status(404).json({ error: "scan_batch_not_found" });
+  if (batch.status !== "quarantined") return res.status(409).json({ error: "batch_not_quarantined" });
+  const normalized = { batchId: batch.id, reviewerId: reviewerId.trim(), decision, note: note.trim() };
+  const requestHash = sha256(JSON.stringify(normalized));
+  const [existing] = await db.select().from(scanQuarantineReviews).where(eq(scanQuarantineReviews.idempotencyKey, idempotencyKey.trim())).limit(1);
+  if (existing) {
+    const existingHash = sha256(JSON.stringify({ batchId: existing.batchId, reviewerId: existing.reviewerId, decision: existing.decision, note: existing.note }));
+    return existingHash === requestHash ? res.status(200).json({ review: existing, reused: true }) : res.status(409).json({ error: "idempotency_key_payload_mismatch" });
+  }
+  const result = await db.transaction(async (tx) => {
+    const [review] = await tx.insert(scanQuarantineReviews).values({ batchId: batch.id, idempotencyKey: idempotencyKey.trim(), reviewerId: normalized.reviewerId, decision, note: normalized.note }).onConflictDoNothing().returning();
+    if (review) await tx.update(scanOperatorAlerts).set({ status: "acknowledged", acknowledgedBy: normalized.reviewerId, acknowledgedAt: new Date() }).where(eq(scanOperatorAlerts.batchId, batch.id));
+    return review;
+  });
+  if (result) return res.status(201).json({ review: result, reused: false, batchStatus: batch.status });
+  const [raced] = await db.select().from(scanQuarantineReviews).where(eq(scanQuarantineReviews.idempotencyKey, idempotencyKey.trim())).limit(1);
+  if (!raced) return res.status(409).json({ error: "review_write_conflict" });
+  const racedHash = sha256(JSON.stringify({ batchId: raced.batchId, reviewerId: raced.reviewerId, decision: raced.decision, note: raced.note }));
+  return racedHash === requestHash ? res.status(200).json({ review: raced, reused: true }) : res.status(409).json({ error: "idempotency_key_payload_mismatch" });
 });
 app.post("/scans/batches/:batchId/complete", async (req, res) => {
   const [batch] = await db.select().from(scanBatches).where(eq(scanBatches.id, req.params.batchId)).limit(1); if (!batch) return res.status(404).json({ error: "scan_batch_not_found" });

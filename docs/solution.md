@@ -2,7 +2,7 @@
 
 ## Scope and status
 
-This is a runnable local assessment prototype, not a production examination platform. It implements scenarios 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, and 13 with seeded runners and now includes randomized allocation, scan-ingestion, and score-provenance invariants. Scenario 16 is covered for corrupt scan quarantine and isolation, but operator notification is pending. Objection capture/refund and SMS/WhatsApp delivery are deterministic local simulations recorded transactionally; no external financial or messaging provider is connected. Remaining strong-level work is listed in [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md).
+This is a runnable local assessment prototype, not a production examination platform. It implements scenarios 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, and 13 with seeded runners and includes randomized allocation, scan-ingestion, and score-provenance invariants. Scenario 8 has a local operator review decision and audit trail for unreadable scans; scenario 16 has durable quarantine alerts and valid-batch isolation. Reviewer identity is not authenticated, and no OCR/OMR is implemented. Objection capture/refund and SMS/WhatsApp delivery are deterministic local simulations recorded transactionally; no external financial or messaging provider is connected. Remaining strong-level work is listed in [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md).
 
 There is no candidate authentication, role-based access control, web UI, department integration, production deployment, demo login, or walkthrough video. The local result read model is seeded at 80 rows and is not a substitute for the required scaled load test. Do not expose this stack to real candidates or the public. Demo identifiers and credentials are local-only.
 
@@ -61,14 +61,14 @@ Compose runs three API processes, PostgreSQL databases owned by candidate and ex
 | 5. Photo change reissue priority | Pass, two seeded candidates; only changed candidate reissued | `pnpm scenario:admit-card-photo-reissue` |
 | 6. Concurrent card downloads | Not implemented | — |
 | 7. Interrupted and duplicate scan upload | Pass, small seeded batch | `pnpm scenario:scan-ingestion` |
-| 8. Human review for unreadable sheets | Partial: corrupt chunks are quarantined and listed; no complete scoring gate | Scan runner |
+| 8. Human review for unreadable sheets | Local review decision, idempotent replay, audit history, and scoring gate; reviewer identity is not authenticated and OCR/OMR is not implemented | `pnpm scenario:scan-ingestion` |
 | 9. Objection payments/refunds | Pass at 12,000 objections; 4,000 upheld seeded outcomes created exactly 4,000 refunds | `pnpm scenario:objection-refunds` |
 | 10. Corrected answer key and dropped question | Pass, small seeded sample | `pnpm scenario:scoring-revisions` |
 | 11. Scoring worker crash during bulk re-score | Pass, 80 seeded submissions; one lease recovered and one revision per submission | `pnpm scenario:scoring-recovery-results` |
 | 12. Timed result publication and read-model load | Pass, 80 seeded rows; results hidden until announced time and available with scoring workers stopped. Scaled load test remains outstanding. | `pnpm scenario:scoring-recovery-results` |
 | 13. SMS/WhatsApp delivery fallback | Pass, 240 seeded candidates; missing SMS receipts fell back once and every candidate received a message. Target volume remains unproven. | `pnpm scenario:notification-fallback` |
 | Randomized allocation/scan/scoring invariants | Pass, fixed seed; 12 allocation snapshots and 29 verified chunks linked to 29 idempotent score revisions with source checksums/object keys. Small local run only. | `pnpm scenario:randomized-invariants` |
-| 16. Corrupt image quarantine | Partial: quarantine queue and independent valid-batch completion pass | `pnpm scenario:scan-ingestion` |
+| 16. Corrupt image quarantine | Pass locally: durable operator alert, acknowledged review audit, corrupt sheet remains quarantined, and valid batch scores independently; no external alert delivery | `pnpm scenario:scan-ingestion` |
 
 The acceptance runners use tiny fixtures. They do not prove behavior at 900,000 to 2,000,000 records.
 

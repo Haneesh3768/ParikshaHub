@@ -85,7 +85,7 @@ Run after the Compose stack is up and an allocation run exists:
 
     pnpm scenario:scan-ingestion
 
-The runner creates a three-chunk batch, uploads one chunk, inspects its durable partial state, and resumes the remaining chunks. It checks idempotent batch creation, same-checksum replay, conflicting duplicate rejection, one-time manifest completion, and quarantine of corrupt image data. Chunk bodies are SHA-256 checked and saved to the S3-compatible object store.
+The runner creates a three-chunk batch, uploads one chunk, inspects its durable partial state, and resumes the remaining chunks. It checks idempotent batch creation, same-checksum replay, conflicting duplicate rejection, one-time manifest completion, and quarantine of corrupt image data. It also verifies a durable operator alert, an idempotent rescan decision with audit history, rejection of scoring for the quarantined sheet, and successful scoring of an independent valid sheet. Chunk bodies are SHA-256 checked and saved to the S3-compatible object store.
 
 ## Randomized strong-level invariants
 

@@ -31,6 +31,7 @@ The admit-card worker 1 service has a deliberate 12-second processing delay so t
 - Allocation runs are built from a normalized snapshot and serialized by a PostgreSQL advisory lock. A repeated input hash reuses its completed run.
 - Admit-card job claims are leases. If a worker stops mid-job, another worker can reclaim after the 30-second lease expires. S3 keys and database uniqueness constraints prevent duplicate active cards for the same job.
 - Scan chunk records and outbox events commit together after the S3 object write. The scan-validation consumer ACKs only after the object exists and its event ID is recorded. Invalid events land in a durable dead-letter queue; manual DLQ replay tooling is not implemented.
+- A corrupt image creates a durable operator alert with the quarantine transaction. Review decisions are append-only and idempotent; acknowledging a rescan request leaves the original batch quarantined. Use a new scan batch for replacement images. The reviewer ID is currently caller-supplied and unauthenticated.
 - Database containers and S3 files use named volumes. Backups, restore drills, retention, and encryption-at-rest are not configured in this local prototype.
 
 ## Capacity and failure limits
