@@ -24,9 +24,23 @@ async function post<T = Json>(url: string, value: unknown): Promise<T> {
   return request<T>(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(value) });
 }
 
-const shortId = (value?: string) => value ? `${value.slice(0, 8)}â€¦${value.slice(-4)}` : "â€”";
-const date = (value?: string) => value ? new Date(value).toLocaleString() : "â€”";
+const shortId = (value?: string) => value ? `${value.slice(0, 8)}...${value.slice(-4)}` : "-";
+const date = (value?: string) => value ? new Date(value).toLocaleString() : "-";
 const jsonText = (value: unknown) => JSON.stringify(value, null, 2);
+
+type IconName = "overview" | "scans" | "search" | "exam" | "scenarios" | "refresh" | "service";
+
+function Icon({ name }: { name: IconName }) {
+  return <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+    {name === "overview" && <><rect x="3.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="3.5" width="7" height="7" rx="1.5" /><rect x="3.5" y="13.5" width="7" height="7" rx="1.5" /><rect x="13.5" y="13.5" width="7" height="7" rx="1.5" /></>}
+    {name === "scans" && <><path d="M7 3.5h7l4 4v13H7z" /><path d="M14 3.5v5h5M10 13h5M10 16.5h5" /></>}
+    {name === "search" && <><circle cx="10.8" cy="10.8" r="6.8" /><path d="m16 16 4.5 4.5" /></>}
+    {name === "exam" && <><rect x="5" y="4.5" width="14" height="17" rx="2" /><path d="M9 4.5v-1h6v1M8.5 10h7M8.5 14h7M8.5 18h4" /></>}
+    {name === "scenarios" && <><circle cx="12" cy="12" r="9" /><path d="m10 8.5 6 3.5-6 3.5z" /></>}
+    {name === "refresh" && <><path d="M20 7v5h-5M4 17v-5h5" /><path d="M5.6 9a7 7 0 0 1 11.7-2L20 12M4 12l2.7 5a7 7 0 0 0 11.7-2" /></>}
+    {name === "service" && <><path d="M3 12h4l2.2-5 4.1 10 2.2-5H21" /></>}
+  </svg>;
+}
 
 function App() {
   const [page, setPage] = useState<Page>("overview");
@@ -96,13 +110,13 @@ function App() {
       <div className="brand"><div className="brand-mark">P</div><div><b>ParikshaHub</b><small>Operations console</small></div></div>
       <div className="nav-label">Workspace</div>
       <nav>{([
-        ["overview", "â–¦", "Overview"], ["scans", "â–§", "Scan review"], ["lookup", "âŒ•", "Candidate lookup"],
-        ["exam-ops", "â–¤", "Exam operations"], ["scenarios", "â–¶", "Demo scenarios"],
-      ] as [Page, string, string][]).map(([key, icon, label]) => <button key={key} className={page === key ? "nav-item active" : "nav-item"} onClick={() => setPage(key)}><span>{icon}</span>{label}</button>)}</nav>
+        ["overview", "overview", "Overview"], ["scans", "scans", "Scan review"], ["lookup", "search", "Candidate lookup"],
+        ["exam-ops", "exam", "Exam operations"], ["scenarios", "scenarios", "Demo scenarios"],
+      ] as [Page, IconName, string][]).map(([key, icon, label]) => <button key={key} className={page === key ? "nav-item active" : "nav-item"} onClick={() => setPage(key)}><span className="nav-icon"><Icon name={icon} /></span>{label}</button>)}</nav>
       <div className="side-note">Local demo data<br />No sign-in configured</div>
     </aside>
     <main className="main">
-      <header className="topbar"><div><small>ParikshaHub / {title[page]}</small><h1>{title[page]}</h1></div><div className="top-actions"><span className="local-pill">LOCAL DEMO</span><button className="button" onClick={() => void refreshAll()}>{loading ? "Refreshingâ€¦" : "â†» Refresh"}</button></div></header>
+      <header className="topbar"><div><small>ParikshaHub / {title[page]}</small><h1>{title[page]}</h1></div><div className="top-actions"><span className="local-pill">LOCAL DEMO</span><button className="button" onClick={() => void refreshAll()}><Icon name="refresh" />{loading ? "Refreshing..." : "Refresh"}</button></div></header>
       <div className="content">
         {page === "overview" && <Overview services={services} allocation={allocation} cards={cards} quarantine={quarantine} onRefreshAllocation={() => void refreshAllocation()} />}
         {page === "scans" && <ScanReview items={quarantine} onRefresh={() => void refreshQuarantine()} onToast={notify} />}
@@ -130,15 +144,15 @@ function Overview({ services, allocation, cards, quarantine, onRefreshAllocation
   const counts = (cards?.jobs ?? []).reduce((all: Record<string, number>, job: Json) => ({ ...all, [job.status]: (all[job.status] ?? 0) + 1 }), {});
   return <>
     <PageIntro title="System at a glance" description="Service health, active allocation, card processing, and scan alerts." />
-    <div className="service-grid">{services.map((service) => <div className="service-card" key={service.name}><div className="service-icon">â—‰</div><div className="service-info"><b>{service.name}</b><small>{service.detail ?? "Checkingâ€¦"}</small></div><span className={service.ok ? "badge ok" : "badge error"}>{service.ok ? "Online" : "Offline"}</span></div>)}</div>
+    <div className="service-grid">{services.map((service) => <div className="service-card" key={service.name}><div className="service-icon"><Icon name="service" /></div><div className="service-info"><b>{service.name}</b><small>{service.detail ?? "Checking..."}</small></div><span className={service.ok ? "badge ok" : "badge error"}>{service.ok ? "Online" : "Offline"}</span></div>)}</div>
     <div className="metric-grid">
-      <Metric label="Current allocation" value={allocation ? shortId(allocation.run.id) : "â€”"} detail={allocation?.run.examDate ?? "No active run"} />
+      <Metric label="Current allocation" value={allocation ? shortId(allocation.run.id) : "-"} detail={allocation?.run.examDate ?? "No active run"} />
       <Metric label="Assigned candidates" value={assignments.length.toLocaleString()} detail="Current allocation run" />
       <Metric label="Pending scan alerts" value={pendingAlerts.toLocaleString()} detail="Awaiting operator review" />
       <Metric label="Active admit cards" value={activeCards.toLocaleString()} detail={`${counts.complete ?? 0} jobs complete`} />
     </div>
     <div className="two-col">
-      <Panel title="Current seat allocation" subtitle={allocation ? `Run ${shortId(allocation.run.id)} Â· ${allocation.run.status} Â· ${date(allocation.run.createdAt)}` : "No current allocation"} action={<button className="button small" onClick={onRefreshAllocation}>Refresh</button>}>
+      <Panel title="Current seat allocation" subtitle={allocation ? `Run ${shortId(allocation.run.id)} | ${allocation.run.status} | ${date(allocation.run.createdAt)}` : "No current allocation"} action={<button className="button small" onClick={onRefreshAllocation}>Refresh</button>}>
         {assignments.length ? <div className="table-wrap"><table><thead><tr><th>Candidate</th><th>Center</th><th>Shift</th><th>Seat class</th><th>Preference</th></tr></thead><tbody>{assignments.slice(0, 20).map((item: Json) => <tr key={item.candidateId}><td className="mono">{item.candidateId}</td><td>{item.centerId}</td><td>{item.shiftId}</td><td>{item.seatClass}</td><td>{item.preferenceRank}</td></tr>)}</tbody></table>{assignments.length > 20 && <div className="table-foot">Showing 20 of {assignments.length} assignments.</div>}</div> : <Empty>No allocation yet. Run <code>pnpm scenario:allocation</code>.</Empty>}
       </Panel>
       <Panel title="Admit-card jobs" subtitle="Durable worker status for the current run.">
@@ -166,14 +180,14 @@ function ScanReview({ items, onRefresh, onToast }: { items: Json[]; onRefresh: (
     finally { setSaving(null); }
   }
   return <>
-    <PageIntro title="Scan quarantine review" description="Inspect unreadable uploads and record an auditable decision." action={<button className="button" onClick={onRefresh}>â†» Refresh queue</button>} />
+    <PageIntro title="Scan quarantine review" description="Inspect unreadable uploads and record an auditable decision." action={<button className="button" onClick={onRefresh}><Icon name="refresh" />Refresh queue</button>} />
     <div className="notice">A review does not release the original image. Quarantined batches remain blocked from scoring; replacement scans use a new batch. Reviewer IDs are demo values and are not authenticated.</div>
     <div className="queue-list">{items.length ? items.map((item) => <article className="quarantine-card" key={item.batch.id}>
-      <div className="queue-head"><div><h3>Batch {shortId(item.batch.id)}</h3><p>{item.batch.quarantineReason ?? "Unreadable scan"} Â· received {date(item.batch.createdAt)}</p></div><span className={item.alert?.status === "pending" ? "badge pending" : "badge ok"}>{item.alert?.status ?? "alert missing"}</span></div>
-      <p className="queue-sub">{item.chunks?.length ?? 0} chunk(s) Â· batch status <b>{item.batch.status}</b></p>
-      {(item.chunks ?? []).map((chunk: Json) => <div className="chunk-row" key={chunk.id}><span>Chunk {chunk.chunkIndex} Â· {chunk.validImage ? "header valid" : "invalid image header"} Â· {chunk.byteLength} bytes</span><code>{chunk.checksum.slice(0, 16)}â€¦</code></div>)}
-      {(item.reviews ?? []).map((review: Json) => <div className="review-history" key={review.id}><b>{review.decision}</b> Â· {review.reviewerId} Â· {date(review.createdAt)}<br />{review.note}</div>)}
-      {item.alert?.status === "pending" && <form className="review-form" onSubmit={(event) => void submit(event, item.batch.id)}><label>Reviewer ID<input name="reviewerId" defaultValue="operator-demo-1" required /></label><label>Decision<select name="decision"><option value="rescan_requested">Request a new scan</option><option value="confirmed_unreadable">Confirm unreadable</option></select></label><label className="wide">Review note<textarea name="note" defaultValue="Image could not be read; request a replacement scan." minLength={3} required /></label><button className="button primary small" disabled={saving === item.batch.id}>{saving === item.batch.id ? "Savingâ€¦" : "Save review"}</button></form>}
+      <div className="queue-head"><div><h3>Batch {shortId(item.batch.id)}</h3><p>{item.batch.quarantineReason ?? "Unreadable scan"} | received {date(item.batch.createdAt)}</p></div><span className={item.alert?.status === "pending" ? "badge pending" : "badge ok"}>{item.alert?.status ?? "alert missing"}</span></div>
+      <p className="queue-sub">{item.chunks?.length ?? 0} chunk(s) | batch status <b>{item.batch.status}</b></p>
+      {(item.chunks ?? []).map((chunk: Json) => <div className="chunk-row" key={chunk.id}><span>Chunk {chunk.chunkIndex} | {chunk.validImage ? "header valid" : "invalid image header"} | {chunk.byteLength} bytes</span><code>{chunk.checksum.slice(0, 16)}...</code></div>)}
+      {(item.reviews ?? []).map((review: Json) => <div className="review-history" key={review.id}><b>{review.decision}</b> | {review.reviewerId} | {date(review.createdAt)}<br />{review.note}</div>)}
+      {item.alert?.status === "pending" && <form className="review-form" onSubmit={(event) => void submit(event, item.batch.id)}><label>Reviewer ID<input name="reviewerId" defaultValue="operator-demo-1" required /></label><label>Decision<select name="decision"><option value="rescan_requested">Request a new scan</option><option value="confirmed_unreadable">Confirm unreadable</option></select></label><label className="wide">Review note<textarea name="note" defaultValue="Image could not be read; request a replacement scan." minLength={3} required /></label><button className="button primary small" disabled={saving === item.batch.id}>{saving === item.batch.id ? "Saving..." : "Save review"}</button></form>}
     </article>) : <div className="panel"><Empty>No quarantined scan batches are waiting for review.</Empty></div>}</div>
   </>;
 }
@@ -196,8 +210,8 @@ function CandidateLookup() {
     finally { setBusy(""); }
   }
   return <><PageIntro title="Candidate lookup" description="Check a local payment intent or a published candidate result." />
-    <div className="two-col"><Panel title="Payment status" subtitle="Use the payment-intent ID printed by the payment scenario, or select application ID."><form className="stack-form" onSubmit={(event) => void lookup(event, "payment")}><label>Look up using<select value={paymentIdType} onChange={event => setPaymentIdType(event.target.value)}><option value="intent">Payment intent ID</option><option value="application">Application ID</option></select></label><label>{paymentIdType === "intent" ? "Payment intent ID" : "Application ID"}<input name="paymentId" placeholder="UUID shown in scenario output" required /></label><button className="button primary" disabled={busy === "payment"}>{busy === "payment" ? "Checkingâ€¦" : "Check payment"}</button></form>{payment !== null ? <pre className="json-box">{jsonText(payment)}</pre> : null}</Panel>
-      <Panel title="Published result" subtitle="For a published result, run pnpm scenario:scoring-recovery-results. Use its examCode and <examCode>-candidate-0."><form className="stack-form" onSubmit={(event) => void lookup(event, "result")}><label>Exam code<input name="examCode" placeholder="Copy examCode from scenario output" required /></label><label>Candidate ID<input name="candidateId" placeholder="Copy candidateId from scenario output" required /></label><button className="button primary" disabled={busy === "result"}>{busy === "result" ? "Searchingâ€¦" : "Find result"}</button></form>{result !== null ? <pre className="json-box">{jsonText(result)}</pre> : null}</Panel></div>
+    <div className="two-col"><Panel title="Payment status" subtitle="Use the payment-intent ID printed by the payment scenario, or select application ID."><form className="stack-form" onSubmit={(event) => void lookup(event, "payment")}><label>Look up using<select value={paymentIdType} onChange={event => setPaymentIdType(event.target.value)}><option value="intent">Payment intent ID</option><option value="application">Application ID</option></select></label><label>{paymentIdType === "intent" ? "Payment intent ID" : "Application ID"}<input name="paymentId" placeholder="UUID shown in scenario output" required /></label><button className="button primary" disabled={busy === "payment"}>{busy === "payment" ? "Checking..." : "Check payment"}</button></form>{payment !== null ? <pre className="json-box">{jsonText(payment)}</pre> : null}</Panel>
+      <Panel title="Published result" subtitle="Run pnpm scenario:scoring-recovery-results, then paste its examCode and candidateId here."><form className="stack-form" onSubmit={(event) => void lookup(event, "result")}><label>Exam code<input name="examCode" placeholder="Copy examCode from scenario output" required /></label><label>Candidate ID<input name="candidateId" placeholder="Copy candidateId from scenario output" required /></label><button className="button primary" disabled={busy === "result"}>{busy === "result" ? "Searching..." : "Find result"}</button></form>{result !== null ? <pre className="json-box">{jsonText(result)}</pre> : null}</Panel></div>
   </>;
 }
 
@@ -223,7 +237,7 @@ function ExamOperations({ onToast }: { onToast: (message: string) => void }) {
     catch (error) { onToast(error instanceof Error ? error.message : "No published results"); setResults([]); }
   }
   return <><PageIntro title="Exam operations" description="Inspect scoring, manual review, publication, and notification delivery." />
-    <Panel title="Select exam"><form className="inline-form" onSubmit={(event) => void load(event)}><label>Exam code<input value={examCode} onChange={event => setExamCode(event.target.value)} placeholder="EXAM-2026" required /></label><button className="button primary" disabled={busy}>{busy ? "Loadingâ€¦" : "Load status"}</button></form></Panel>
+    <Panel title="Select exam"><form className="inline-form" onSubmit={(event) => void load(event)}><label>Exam code<input value={examCode} onChange={event => setExamCode(event.target.value)} placeholder="EXAM-2026" required /></label><button className="button primary" disabled={busy}>{busy ? "Loading..." : "Load status"}</button></form></Panel>
     <div className="two-col"><Panel title="Scoring queue" subtitle="Durable recalculation jobs."><pre className="json-box">{jobs ? jsonText(jobs) : "Enter an exam code."}</pre></Panel><Panel title="Notification status" subtitle="SMS and WhatsApp delivery totals."><pre className="json-box">{notifications ? jsonText(notifications) : "Enter an exam code."}</pre></Panel></div>
     <Panel title="Manual scoring review" subtitle="Answer data flagged for operator review.">{reviews.length ? <DataTable columns={["Candidate", "Reason", "Status"]} rows={reviews.map(item => [item.candidateId, item.item.reason, item.item.status])} /> : <Empty>{jobs ? "No manual review items for this exam." : "Enter an exam code to load reviews."}</Empty>}</Panel>
     <Panel title="Published result rows" subtitle="First 100 candidates from the result read model." action={<button className="button small" onClick={() => void loadResults()} disabled={!examCode.trim()}>Load results</button>}>{results.length ? <DataTable columns={["Rank", "Candidate", "Normalized score", "Shift"]} rows={results.map(row => [row.rank, row.candidateId, (row.normalizedScoreBasisPoints / 100).toFixed(2), row.shiftId])} /> : <Empty>Load published results for this exam.</Empty>}</Panel>
