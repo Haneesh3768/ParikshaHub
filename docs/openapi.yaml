@@ -170,6 +170,47 @@ paths:
       responses:
         "200": { description: Reconciliation result }
         "502": { description: Candidate API unavailable }
+  /simulator/vendors/sms/messages:
+    post:
+      servers: [{ url: http://localhost:3003 }]
+      summary: Accept a deduplicated simulated SMS message, capped at 100 requests per second with a silent 2% drop rate
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [messageId, candidateId, body], properties: { messageId: { type: string }, candidateId: { type: string }, body: { type: string } } }
+      responses:
+        "202": { description: Accepted; successful delivery receipts arrive later }
+        "429": { description: Vendor rate limit reached }
+  /simulator/vendors/sms/receipts/{messageId}:
+    get:
+      servers: [{ url: http://localhost:3003 }]
+      summary: Poll a delayed simulated SMS delivery receipt; dropped sends remain without a receipt
+      parameters:
+        - { in: path, name: messageId, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Delivered SMS receipt }
+        "404": { description: Receipt not present or not ready }
+  /simulator/vendors/whatsapp/messages:
+    post:
+      servers: [{ url: http://localhost:3003 }]
+      summary: Accept a deduplicated simulated WhatsApp fallback message
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [messageId, candidateId, body], properties: { messageId: { type: string }, candidateId: { type: string }, body: { type: string } } }
+      responses:
+        "202": { description: Accepted; receipt arrives after a short delay }
+  /simulator/vendors/whatsapp/receipts/{messageId}:
+    get:
+      servers: [{ url: http://localhost:3003 }]
+      summary: Poll a delayed simulated WhatsApp delivery receipt
+      parameters:
+        - { in: path, name: messageId, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Delivered WhatsApp receipt }
+        "404": { description: Receipt not ready }
   /allocation/runs:
     post:
       servers: [{ url: http://localhost:3002 }]
@@ -406,6 +447,14 @@ paths:
       responses:
         "200": { description: Ranked result read-model page }
         "404": { description: Not published yet }
+  /notifications/exams/{examCode}/status:
+    get:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Read SMS/WhatsApp job states, successful recipient count, and current SMS rate window
+      parameters:
+        - { in: path, name: examCode, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Per-channel delivery and deduplication summary }
   /scoring/submissions/{submissionId}/revisions:
     get:
       servers: [{ url: http://localhost:3002 }]

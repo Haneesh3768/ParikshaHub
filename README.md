@@ -71,6 +71,14 @@ This runner kills a scoring worker with an active lease, restarts the standby wo
 
 The run uses a small local fixture. It proves retry and publication gating, not the assessment's 300,000-sheet recovery or 2,000,000-lookup capacity targets.
 
+## Result notification fallback
+
+This runner publishes a 240-candidate result, lets two workers share the 100-per-second SMS cap, checks the deterministic 2% vendor-drop simulation, and verifies each missing SMS receipt gets one WhatsApp fallback without duplicate channel jobs:
+
+    pnpm scenario:notification-fallback
+
+The assessment's 900,000 notifications in 30 minutes equals 500 sends per second, above the stated SMS provider's 100-per-second limit. The prototype back-pressures safely and does not claim that larger target is met.
+
 ## Resumable scan-ingestion scenario
 
 Run after the Compose stack is up and an allocation run exists:

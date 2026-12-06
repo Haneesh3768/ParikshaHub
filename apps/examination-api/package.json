@@ -10,7 +10,8 @@
                     "test":  "tsx --test src/allocation/allocation-domain.test.ts src/scoring/scoring-domain.test.ts",
                     "worker:admit-cards":  "tsx src/workers/admit-card-worker.ts",
                     "worker:scan-validation":  "tsx src/workers/scan-validation-worker.ts",
-                    "worker:scoring":  "tsx src/workers/scoring-worker.ts"
+                    "worker:scoring":  "tsx src/workers/scoring-worker.ts",
+                    "worker:notifications":  "tsx src/workers/notification-worker.ts"
                 },
     "dependencies":  {
                          "@aws-sdk/client-s3":  "^3.1185.0",

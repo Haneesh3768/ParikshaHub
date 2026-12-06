@@ -2,7 +2,7 @@
 
 ## Scope and status
 
-This is a runnable local assessment prototype, not a production examination platform. It implements scenarios 1, 2, 3, 4, 5, 7, 9, 10, 11, and 12 with seeded runners. Scenario 16 is covered for corrupt scan quarantine and isolation, but operator notification is pending. Objection capture/refund success is simulated locally and recorded transactionally; no external payment/refund provider is connected. Result notifications and SMS/WhatsApp delivery/fallback are still pending. Remaining strong-level work is listed in [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md).
+This is a runnable local assessment prototype, not a production examination platform. It implements scenarios 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, and 13 with seeded runners. Scenario 16 is covered for corrupt scan quarantine and isolation, but operator notification is pending. Objection capture/refund and SMS/WhatsApp delivery are deterministic local simulations recorded transactionally; no external financial or messaging provider is connected. Remaining strong-level work is listed in [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md).
 
 There is no candidate authentication, role-based access control, web UI, department integration, production deployment, demo login, or walkthrough video. The local result read model is seeded at 80 rows and is not a substitute for the required scaled load test. Do not expose this stack to real candidates or the public. Demo identifiers and credentials are local-only.
 
@@ -66,7 +66,7 @@ Compose runs three API processes, PostgreSQL databases owned by candidate and ex
 | 10. Corrected answer key and dropped question | Pass, small seeded sample | `pnpm scenario:scoring-revisions` |
 | 11. Scoring worker crash during bulk re-score | Pass, 80 seeded submissions; one lease recovered and one revision per submission | `pnpm scenario:scoring-recovery-results` |
 | 12. Timed result publication and read-model load | Pass, 80 seeded rows; results hidden until announced time and available with scoring workers stopped. Scaled load test remains outstanding. | `pnpm scenario:scoring-recovery-results` |
-| 13. SMS/WhatsApp delivery fallback | Not implemented | — |
+| 13. SMS/WhatsApp delivery fallback | Pass, 240 seeded candidates; missing SMS receipts fell back once and every candidate received a message. Target volume remains unproven. | `pnpm scenario:notification-fallback` |
 | 16. Corrupt image quarantine | Partial: quarantine queue and independent valid-batch completion pass | `pnpm scenario:scan-ingestion` |
 
 The acceptance runners use tiny fixtures. They do not prove behavior at 900,000 to 2,000,000 records.
@@ -74,6 +74,7 @@ The acceptance runners use tiny fixtures. They do not prove behavior at 900,000 
 ## Conflicts, open questions, and limitations
 
 - The brief gives large-scale volumes but not retention, privacy, exam calendars, centre selection, or exact scoring policy. These must be confirmed before production.
+- The notification target of 900,000 sends in 30 minutes requires 500 sends/second, while the stated SMS vendor accepts 100/second (180,000 in that window). Meeting both requires another provider or substantial WhatsApp capacity; the local worker applies back-pressure and does not claim the 30-minute target.
 - Accessibility pools are modeled as non-overlapping general, ground-floor-only, scribe-only, and dual-access pools. Real centers may need more nuanced capacity constraints.
 - Scan chunks in this prototype are bounded binary image payloads with header checks. It does not perform OCR/OMR or establish candidate identity from image contents.
 - Bulk re-scoring uses leased database jobs and final-key publication waits until each submission has a score revision. Single-submission recalculation remains synchronous for the demonstration API.

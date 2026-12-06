@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import express from "express";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db, pool } from "./db/client.js";
-import { allocationRuns, admitCardJobs, admitCards, answerKeyVersions, candidateNotifications, candidatePhotos, candidateSubmissions, centerCancellations, manualReviewItems, resultPublications, resultReadModel, scanBatches, scanChunks, scanOutboxEvents, scoreJobs, scoreRevisions, seatAllocations } from "./db/schema.js";
+import { allocationRuns, admitCardJobs, admitCards, answerKeyVersions, candidateNotifications, candidatePhotos, candidateSubmissions, centerCancellations, manualReviewItems, notificationJobs, notificationRateLimits, resultPublications, resultReadModel, scanBatches, scanChunks, scanOutboxEvents, scoreJobs, scoreRevisions, seatAllocations } from "./db/schema.js";
 import { allocateSeats, type AllocationInput } from "./allocation/allocation-domain.js";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { scoreSubmission, sha256, type AnswerKey, type SubmissionAnswers } from "./scoring/scoring-domain.js";
@@ -308,6 +308,7 @@ app.post("/results/:examCode/publications", async (req, res) => {
         return { ...entry, normalized, normalizedScoreBasisPoints: Math.round(normalized * 100), provenance: { ...(entry.revision.provenance as Record<string, unknown>), resultRevision: publication.revision, answerKeyVersion: keyVersion.version, shiftMean: stats.mean, shiftStandardDeviation: stats.standardDeviation, overallMean, overallStandardDeviation: overallStd, normalizedScore: Math.round(normalized * 100) / 100 } };
       }).sort((a, b) => b.normalized - a.normalized || a.wrongCount - b.wrongCount || String(a.submission.dateOfBirth ?? "9999-12-31").localeCompare(String(b.submission.dateOfBirth ?? "9999-12-31")) || a.submission.candidateId.localeCompare(b.submission.candidateId));
       await tx.insert(resultReadModel).values(ranked.map((item, index) => ({ publicationId: publication.id, examCode, candidateId: item.submission.candidateId, scoreRevisionId: item.revision.id, rank: index + 1, rawScore: item.revision.rawScore, normalizedScoreBasisPoints: item.normalizedScoreBasisPoints, shiftId: item.shiftId, answerKeyVersionId: keyVersion.id, provenance: item.provenance })));
+      await tx.insert(notificationJobs).values(ranked.map((item, index) => ({ eventType: "candidate.result.published", candidateId: item.submission.candidateId, referenceId: publication.id, channel: "sms", dedupeKey: `result:${examCode}:r${publication.revision}:c${item.submission.candidateId}:sms`, payload: { examCode, publicationId: publication.id, revision: publication.revision, rank: index + 1, normalizedScoreBasisPoints: item.normalizedScoreBasisPoints }, status: "pending", availableAt: announceDate, nextAttemptAt: announceDate }))).onConflictDoNothing();
       return { publication, reused: false };
     });
     res.status(created.reused ? 200 : 201).json(created);
@@ -331,6 +332,13 @@ app.get("/results/:examCode", async (req, res) => {
   const offset = Math.max(0, Number(req.query.offset ?? 0));
   const results = await db.select().from(resultReadModel).where(eq(resultReadModel.publicationId, publication.id)).orderBy(asc(resultReadModel.rank)).limit(limit).offset(offset);
   res.json({ publication: { revision: publication.revision, announcedAt: publication.announcedAt, reason: publication.reason }, results, limit, offset });
+});
+app.get("/notifications/exams/:examCode/status", async (req, res) => {
+  const jobs = await db.select({ candidateId: notificationJobs.candidateId, channel: notificationJobs.channel, status: notificationJobs.status, attempts: notificationJobs.attempts, dedupeKey: notificationJobs.dedupeKey }).from(notificationJobs).where(sql`${notificationJobs.payload}->>'examCode' = ${req.params.examCode}`);
+  const counts = jobs.reduce<Record<string, number>>((acc, job) => { const key = `${job.channel}:${job.status}`; acc[key] = (acc[key] ?? 0) + 1; return acc; }, {});
+  const delivered = new Set(jobs.filter((job) => job.status === "delivered").map((job) => job.candidateId));
+  const [smsRate] = await db.select({ sentCount: notificationRateLimits.sentCount }).from(notificationRateLimits).where(eq(notificationRateLimits.provider, "sms"));
+  res.json({ examCode: req.params.examCode, totalJobs: jobs.length, counts, candidatesWithDelivery: delivered.size, candidateCount: new Set(jobs.map((job) => job.candidateId)).size, duplicateChannelKeys: jobs.length - new Set(jobs.map((job) => job.dedupeKey)).size, smsCurrentWindowCount: smsRate?.sentCount ?? 0, smsPerSecondLimit: 100 });
 });
 app.get("/scoring/submissions/:submissionId/revisions", async (req, res) => {
   const revisions = await db.select({ revision: scoreRevisions, keyVersion: answerKeyVersions.version, changeReason: answerKeyVersions.changeReason }).from(scoreRevisions).innerJoin(answerKeyVersions, eq(scoreRevisions.answerKeyVersionId, answerKeyVersions.id)).where(eq(scoreRevisions.submissionId, req.params.submissionId)).orderBy(asc(scoreRevisions.createdAt));

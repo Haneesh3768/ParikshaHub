@@ -13,6 +13,7 @@
                     "scenario:center-cancellation":  "node scripts/scenarios/center-cancellation.mjs",
                     "scenario:scan-ingestion":  "node scripts/scenarios/scan-ingestion.mjs",
                     "scenario:scoring-revisions":  "node scripts/scenarios/scoring-revisions.mjs",
-                    "scenario:scoring-recovery-results":  "node scripts/scenarios/scoring-recovery-results.mjs"
+                    "scenario:scoring-recovery-results":  "node scripts/scenarios/scoring-recovery-results.mjs",
+                    "scenario:notification-fallback":  "node scripts/scenarios/notification-fallback.mjs"
                 }
 }

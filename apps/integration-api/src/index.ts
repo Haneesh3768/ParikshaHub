@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { createHash } from "node:crypto";
 import express from "express";
 
 const app = express();
@@ -8,6 +9,44 @@ const candidateApiUrl = process.env.CANDIDATE_API_URL ?? "http://localhost:3001"
 app.use(express.json({ limit: "32kb" }));
 app.get("/healthz", (_request, response) => {
   response.status(200).json({ status: "ok", service: "integration-api" });
+});
+
+type SimulatedDelivery = { deliveredAt: number | null };
+const smsMessages = new Map<string, SimulatedDelivery>();
+const whatsappMessages = new Map<string, SimulatedDelivery>();
+let smsSendTimes: number[] = [];
+app.post("/simulator/vendors/sms/messages", (request, response) => {
+  if (process.env.SIMULATOR_ENABLED !== "true") return response.status(404).json({ error: "simulator_disabled" });
+  const { messageId, candidateId, body } = request.body ?? {};
+  if (typeof messageId !== "string" || typeof candidateId !== "string" || typeof body !== "string") return response.status(400).json({ error: "messageId_candidateId_and_body_required" });
+  const prior = smsMessages.get(messageId);
+  if (prior) return response.status(202).json({ accepted: true, duplicate: true, receiptExpected: prior.deliveredAt !== null });
+  const now = Date.now();
+  smsSendTimes = smsSendTimes.filter((sentAt) => sentAt > now - 1000);
+  if (smsSendTimes.length >= 100) return response.status(429).json({ error: "sms_rate_limit", retryAfterMs: 1000 });
+  smsSendTimes.push(now);
+  const dropped = createHash("sha256").update(messageId).digest().readUInt16BE(0) % 50 === 0;
+  smsMessages.set(messageId, { deliveredAt: dropped ? null : now + 150 });
+  response.status(202).json({ accepted: true, duplicate: false, receiptExpected: !dropped });
+});
+app.get("/simulator/vendors/sms/receipts/:messageId", (request, response) => {
+  const message = smsMessages.get(request.params.messageId);
+  if (!message || message.deliveredAt === null || Date.now() < message.deliveredAt) return response.status(404).json({ delivered: false, receipt: "not_yet_available" });
+  response.json({ delivered: true, channel: "sms" });
+});
+app.post("/simulator/vendors/whatsapp/messages", (request, response) => {
+  if (process.env.SIMULATOR_ENABLED !== "true") return response.status(404).json({ error: "simulator_disabled" });
+  const { messageId, candidateId, body } = request.body ?? {};
+  if (typeof messageId !== "string" || typeof candidateId !== "string" || typeof body !== "string") return response.status(400).json({ error: "messageId_candidateId_and_body_required" });
+  const prior = whatsappMessages.get(messageId);
+  if (prior) return response.status(202).json({ accepted: true, duplicate: true });
+  whatsappMessages.set(messageId, { deliveredAt: Date.now() + 500 });
+  response.status(202).json({ accepted: true, duplicate: false });
+});
+app.get("/simulator/vendors/whatsapp/receipts/:messageId", (request, response) => {
+  const message = whatsappMessages.get(request.params.messageId);
+  if (!message || Date.now() < Number(message.deliveredAt)) return response.status(404).json({ delivered: false, receipt: "not_yet_available" });
+  response.json({ delivered: true, channel: "whatsapp" });
 });
 
 app.post("/simulator/gateway/timeouts", (request, response) => {
