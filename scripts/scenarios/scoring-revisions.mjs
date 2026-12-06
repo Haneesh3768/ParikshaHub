@@ -1,0 +1,18 @@
+﻿import assert from "node:assert/strict";
+const base = process.env.EXAMINATION_API_URL ?? "http://localhost:3002";
+const examCode = `DEMO-${Date.now()}`;
+const post = (path, body) => fetch(`${base}${path}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+const keyV1 = { q1: { answer: "A", marks: 1 }, q2: { answer: "B", marks: 1 }, q3: { answer: "C", marks: 2 } };
+const keyV2 = { q1: { answer: "B", marks: 1 }, q2: { answer: "B", marks: 1 }, q3: { answer: "C", marks: 2, dropped: true } };
+const publish1 = await post(`/scoring/exams/${examCode}/answer-keys`, { key: keyV1, normalizationVersion: "choice-v1", scorerVersion: "scorer-1", changeReason: "initial answer key" }); assert.equal(publish1.status, 201); const firstKey = await publish1.json();
+const submitted = await post(`/scoring/exams/${examCode}/submissions`, { candidateId: "candidate-001", answers: { q1: "B", q2: "B", q3: "C" } }); assert.equal(submitted.status, 201); const submission = (await submitted.json()).submission;
+const initial = await post(`/scoring/submissions/${submission.id}/recalculate`, {}); assert.equal(initial.status, 201); const firstScore = await initial.json(); assert.equal(firstScore.revision.rawScore, 3); assert.equal(firstScore.revision.maxScore, 4); assert.equal(firstScore.percentage, 75);
+const publish2 = await post(`/scoring/exams/${examCode}/answer-keys`, { key: keyV2, normalizationVersion: "choice-v1", scorerVersion: "scorer-1", changeReason: "corrected q1; q3 removed from scoring" }); assert.equal(publish2.status, 201); const secondKey = await publish2.json();
+const revised = await post(`/scoring/submissions/${submission.id}/recalculate`, {}); assert.equal(revised.status, 201); const secondScore = await revised.json(); assert.equal(secondScore.revision.rawScore, 2); assert.equal(secondScore.revision.maxScore, 2); assert.equal(secondScore.percentage, 100); assert.deepEqual(secondScore.droppedQuestions, ["q3"]);
+const replay = await post(`/scoring/submissions/${submission.id}/recalculate`, {}); assert.equal(replay.status, 200); assert.equal((await replay.json()).revision.id, secondScore.revision.id);
+const oldReplay = await post(`/scoring/submissions/${submission.id}/recalculate`, { answerKeyVersionId: firstKey.answerKey.id }); assert.equal(oldReplay.status, 200); assert.equal((await oldReplay.json()).revision.id, firstScore.revision.id);
+const reviewSubmissionResponse = await post(`/scoring/exams/${examCode}/submissions`, { candidateId: "candidate-review", answers: { q1: "A", q99: "X" } }); const reviewSubmission = (await reviewSubmissionResponse.json()).submission;
+const reviewScore = await post(`/scoring/submissions/${reviewSubmission.id}/recalculate`, {}); assert.deepEqual((await reviewScore.json()).reviewReasons, ["unknown_question:q99"]);
+const reviewQueue = await fetch(`${base}/scoring/exams/${examCode}/manual-review`); const queue = await reviewQueue.json(); assert.equal(queue.items.length, 1); assert.equal(queue.items[0].item.status, "open");
+const history = await (await fetch(`${base}/scoring/submissions/${submission.id}/revisions`)).json(); assert.equal(history.revisions.length, 2);
+console.log(JSON.stringify({ status: "passed", examCode, answerKeyVersions: [firstKey.answerKey.version, secondKey.answerKey.version], scores: [firstScore.percentage, secondScore.percentage], revisions: history.revisions.length, keyReplayReused: true, manualReviewItems: queue.items.length }));

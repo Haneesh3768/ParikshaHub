@@ -22,6 +22,13 @@
       "when": 1796541743836,
       "tag": "0002_chunky_blackheart",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796542093017,
+      "tag": "0003_crazy_the_hunter",
+      "breakpoints": true
     }
   ]
 }

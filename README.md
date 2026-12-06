@@ -52,3 +52,11 @@ Run after the Compose stack is up and an allocation run exists:
     pnpm scenario:scan-ingestion
 
 The runner creates a three-chunk batch, uploads one chunk, inspects its durable partial state, and resumes the remaining chunks. It checks idempotent batch creation, same-checksum replay, conflicting duplicate rejection, one-time manifest completion, and quarantine of corrupt image data. Chunk bodies are SHA-256 checked and saved to the S3-compatible object store.
+
+## Versioned scoring scenario
+
+Run after the Compose stack is up:
+
+    pnpm scenario:scoring-revisions
+
+The scenario publishes an initial key, records a candidate submission, scores it, publishes a corrected key that also drops one question, and recalculates. It verifies score provenance, deterministic replay for both key versions, revision history, and manual-review creation for an unknown question.

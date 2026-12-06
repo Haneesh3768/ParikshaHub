@@ -40,6 +40,8 @@ Acceptance: interrupted upload resumes and duplicate batch changes state no more
 Versioned keys and normalisation; score provenance; replayable re-scoring; audit reasons; manual review queue.
 Acceptance: revised answers and a dropped question produce a new reproducible score revision with traceable inputs.
 
+**Status:** Complete; scoring tests pass and the seeded scenario verifies the corrected key, dropped question, two score revisions, provenance replay, and manual-review routing.
+
 ## Phase 7 — Strong-level reliability
 Add scenarios 3, 5, 9, 11, 12, 13 and 16 where time permits; result read model, refunds, notification fallback, revision delivery, randomized invariants.
 Acceptance: each claimed scenario has a seeded runner command and invariant check.

@@ -7,7 +7,7 @@
                     "check":  "tsc --noEmit",
                     "db:generate":  "drizzle-kit generate --config=drizzle.config.ts",
                     "db:migrate":  "drizzle-kit migrate --config=drizzle.config.ts",
-                    "test":  "tsx --test src/allocation/allocation-domain.test.ts",
+                    "test":  "tsx --test src/allocation/allocation-domain.test.ts src/scoring/scoring-domain.test.ts",
                     "worker:admit-cards":  "tsx src/workers/admit-card-worker.ts"
                 },
     "dependencies":  {

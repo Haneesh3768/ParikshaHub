@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 import express from "express";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db, pool } from "./db/client.js";
-import { allocationRuns, admitCardJobs, admitCards, scanBatches, scanChunks, seatAllocations } from "./db/schema.js";
+import { allocationRuns, admitCardJobs, admitCards, answerKeyVersions, candidateSubmissions, manualReviewItems, scanBatches, scanChunks, scoreRevisions, seatAllocations } from "./db/schema.js";
 import { allocateSeats, type AllocationInput } from "./allocation/allocation-domain.js";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import { scoreSubmission, sha256, type AnswerKey, type SubmissionAnswers } from "./scoring/scoring-domain.js";
 
 const app = express(); app.use(express.json({ limit: "2mb" }));
 const port = Number(process.env.PORT ?? 3002);
@@ -110,4 +111,51 @@ app.post("/scans/batches/:batchId/complete", async (req, res) => {
   if (!updated) return res.status(409).json({ error: "batch_state_changed" });
   res.json({ batchId: batch.id, status: updated.status, manifestChecksum, replayed: false });
 });
-app.listen(port, "0.0.0.0", () => console.log(`examination-api listening on port ${port}`));
+app.post("/scoring/exams/:examCode/answer-keys", async (req, res) => {
+  const examCode = req.params.examCode; const { key, normalizationVersion, scorerVersion, changeReason } = req.body ?? {};
+  if (!key || typeof key !== "object" || Array.isArray(key) || !Object.keys(key).length || typeof changeReason !== "string" || !changeReason.trim()) return res.status(400).json({ error: "answer_key_and_change_reason_required" });
+  if (normalizationVersion !== "choice-v1" || typeof scorerVersion !== "string" || !scorerVersion.trim()) return res.status(400).json({ error: "supported_normalization_and_scorer_versions_required" });
+  try { for (const [question, rule] of Object.entries(key as Record<string, { answer?: unknown; marks?: unknown; dropped?: unknown }>)) if (!question || typeof rule.answer !== "string" || !Number.isInteger(rule.marks) || Number(rule.marks) < 0 || (rule.dropped !== undefined && typeof rule.dropped !== "boolean")) return res.status(400).json({ error: `invalid_answer_key_rule:${question}` }); } catch { return res.status(400).json({ error: "invalid_answer_key" }); }
+  const created = await db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${examCode}))`);
+    const latest = await tx.select().from(answerKeyVersions).where(eq(answerKeyVersions.examCode, examCode)).orderBy(desc(answerKeyVersions.version)).limit(1);
+    const version = (latest[0]?.version ?? 0) + 1;
+    await tx.update(answerKeyVersions).set({ isCurrent: false }).where(eq(answerKeyVersions.examCode, examCode));
+    const [row] = await tx.insert(answerKeyVersions).values({ examCode, version, key: key as AnswerKey, normalizationVersion, scorerVersion, changeReason: changeReason.trim(), isCurrent: true }).returning();
+    return row;
+  });
+  res.status(201).json({ answerKey: created, keyHash: sha256(JSON.stringify(Object.fromEntries(Object.entries(key as Record<string, unknown>).sort(([a],[b])=>a.localeCompare(b)))) ) });
+});
+app.post("/scoring/exams/:examCode/submissions", async (req, res) => {
+  const examCode = req.params.examCode; const { candidateId, answers } = req.body ?? {};
+  if (typeof candidateId !== "string" || !candidateId.trim() || !answers || typeof answers !== "object" || Array.isArray(answers)) return res.status(400).json({ error: "candidateId_and_answers_required" });
+  const answerSnapshot = Object.fromEntries(Object.entries(answers as Record<string, unknown>).sort(([a],[b])=>a.localeCompare(b)));
+  const submissionHash = sha256(JSON.stringify(answerSnapshot));
+  const [existing] = await db.select().from(candidateSubmissions).where(and(eq(candidateSubmissions.examCode, examCode), eq(candidateSubmissions.candidateId, candidateId))).limit(1);
+  if (existing) return existing.submissionHash === submissionHash ? res.status(200).json({ submission: existing, reused: true }) : res.status(409).json({ error: "submission_is_immutable" });
+  const [submission] = await db.insert(candidateSubmissions).values({ examCode, candidateId, answers: answers as SubmissionAnswers, submissionHash }).onConflictDoNothing().returning();
+  if (submission) return res.status(201).json({ submission, reused: false });
+  const [raced] = await db.select().from(candidateSubmissions).where(and(eq(candidateSubmissions.examCode, examCode), eq(candidateSubmissions.candidateId, candidateId))).limit(1);
+  return raced?.submissionHash === submissionHash ? res.status(200).json({ submission: raced, reused: true }) : res.status(409).json({ error: "submission_is_immutable" });
+});
+app.post("/scoring/submissions/:submissionId/recalculate", async (req, res) => {
+  const [submission] = await db.select().from(candidateSubmissions).where(eq(candidateSubmissions.id, req.params.submissionId)).limit(1); if (!submission) return res.status(404).json({ error: "submission_not_found" });
+  const [keyVersion] = req.body?.answerKeyVersionId ? await db.select().from(answerKeyVersions).where(and(eq(answerKeyVersions.id, String(req.body.answerKeyVersionId)), eq(answerKeyVersions.examCode, submission.examCode))).limit(1) : await db.select().from(answerKeyVersions).where(and(eq(answerKeyVersions.examCode, submission.examCode), eq(answerKeyVersions.isCurrent, true))).limit(1);
+  if (!keyVersion) return res.status(409).json({ error: "answer_key_version_not_found" });
+  const score = scoreSubmission({ answers: submission.answers, answerKey: keyVersion.key, normalizationVersion: keyVersion.normalizationVersion, scorerVersion: keyVersion.scorerVersion, changeReason: keyVersion.changeReason });
+  const result = await db.transaction(async (tx) => {
+    const [inserted] = await tx.insert(scoreRevisions).values({ submissionId: submission.id, answerKeyVersionId: keyVersion.id, scorerVersion: keyVersion.scorerVersion, rawScore: score.rawScore, maxScore: score.maxScore, percentageBasisPoints: Math.round(score.percentage * 100), provenance: { ...score.provenance, droppedQuestions: score.droppedQuestions, createdFromSubmissionId: submission.id, answerKeyVersion: keyVersion.version } }).onConflictDoNothing().returning();
+    const [revision] = inserted ? [inserted] : await tx.select().from(scoreRevisions).where(and(eq(scoreRevisions.submissionId, submission.id), eq(scoreRevisions.answerKeyVersionId, keyVersion.id), eq(scoreRevisions.scorerVersion, keyVersion.scorerVersion))).limit(1);
+    if (inserted && score.reviewReasons.length) await tx.insert(manualReviewItems).values(score.reviewReasons.map((reason) => ({ scoreRevisionId: revision.id, reason, status: "open" }))).onConflictDoNothing();
+    return { revision, reused: !inserted };
+  });
+  res.status(result.reused ? 200 : 201).json({ revision: result.revision, percentage: score.percentage, droppedQuestions: score.droppedQuestions, reviewReasons: score.reviewReasons, reused: result.reused });
+});
+app.get("/scoring/submissions/:submissionId/revisions", async (req, res) => {
+  const revisions = await db.select({ revision: scoreRevisions, keyVersion: answerKeyVersions.version, changeReason: answerKeyVersions.changeReason }).from(scoreRevisions).innerJoin(answerKeyVersions, eq(scoreRevisions.answerKeyVersionId, answerKeyVersions.id)).where(eq(scoreRevisions.submissionId, req.params.submissionId)).orderBy(asc(scoreRevisions.createdAt));
+  res.json({ revisions });
+});
+app.get("/scoring/exams/:examCode/manual-review", async (req, res) => {
+  const items = await db.select({ item: manualReviewItems, revisionId: scoreRevisions.id, submissionId: candidateSubmissions.id, candidateId: candidateSubmissions.candidateId, examCode: candidateSubmissions.examCode }).from(manualReviewItems).innerJoin(scoreRevisions, eq(manualReviewItems.scoreRevisionId, scoreRevisions.id)).innerJoin(candidateSubmissions, eq(scoreRevisions.submissionId, candidateSubmissions.id)).where(eq(candidateSubmissions.examCode, req.params.examCode)).orderBy(asc(manualReviewItems.createdAt));
+  res.json({ items });
+});app.listen(port, "0.0.0.0", () => console.log(`examination-api listening on port ${port}`));

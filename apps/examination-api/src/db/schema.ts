@@ -25,3 +25,15 @@ export const scanBatches = pgTable("scan_batches", {
 export const scanChunks = pgTable("scan_chunks", {
   id: uuid("id").defaultRandom().primaryKey(), batchId: uuid("batch_id").notNull().references(() => scanBatches.id), chunkIndex: integer("chunk_index").notNull(), checksum: text("checksum").notNull(), objectKey: text("object_key").notNull(), contentType: text("content_type").notNull(), byteLength: integer("byte_length").notNull(), validImage: boolean("valid_image").notNull(), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [uniqueIndex("scan_batch_chunk_unique").on(t.batchId, t.chunkIndex)]);
+export const answerKeyVersions = pgTable("answer_key_versions", {
+  id: uuid("id").defaultRandom().primaryKey(), examCode: text("exam_code").notNull(), version: integer("version").notNull(), key: jsonb("answer_key").$type<Record<string, { answer: string; marks: number; dropped?: boolean }>>().notNull(), normalizationVersion: text("normalization_version").notNull(), scorerVersion: text("scorer_version").notNull(), changeReason: text("change_reason").notNull(), isCurrent: boolean("is_current").notNull().default(false), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [uniqueIndex("answer_key_exam_version_unique").on(t.examCode, t.version)]);
+export const candidateSubmissions = pgTable("candidate_submissions", {
+  id: uuid("id").defaultRandom().primaryKey(), examCode: text("exam_code").notNull(), candidateId: text("candidate_id").notNull(), answers: jsonb("answers").$type<Record<string, string | number | null>>().notNull(), submissionHash: text("submission_hash").notNull(), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [uniqueIndex("submission_exam_candidate_unique").on(t.examCode, t.candidateId)]);
+export const scoreRevisions = pgTable("score_revisions", {
+  id: uuid("id").defaultRandom().primaryKey(), submissionId: uuid("submission_id").notNull().references(() => candidateSubmissions.id), answerKeyVersionId: uuid("answer_key_version_id").notNull().references(() => answerKeyVersions.id), scorerVersion: text("scorer_version").notNull(), rawScore: integer("raw_score").notNull(), maxScore: integer("max_score").notNull(), percentageBasisPoints: integer("percentage_basis_points").notNull(), provenance: jsonb("provenance").$type<Record<string, unknown>>().notNull(), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [uniqueIndex("score_submission_key_scorer_unique").on(t.submissionId, t.answerKeyVersionId, t.scorerVersion)]);
+export const manualReviewItems = pgTable("manual_review_items", {
+  id: uuid("id").defaultRandom().primaryKey(), scoreRevisionId: uuid("score_revision_id").notNull().references(() => scoreRevisions.id), reason: text("reason").notNull(), status: text("status").notNull().default("open"), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+}, (t) => [uniqueIndex("manual_review_revision_reason_unique").on(t.scoreRevisionId, t.reason)]);
