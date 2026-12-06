@@ -15,7 +15,8 @@
 
 ## Phase 2 — Payment correctness (scenario 1)
 Payment intent per application, unique gateway transaction reference, idempotent callbacks, payment state machine, status-query reconciliation, transactional outbox, gateway simulator.
-Acceptance: timeout followed by duplicate and late success callbacks results in one paid application and one payment event; automated scenario checks it.
+Acceptance: timeout followed by concurrent duplicate callbacks with a one-hour-old event timestamp results in one paid application and one payment event; signed callbacks, status-query disagreement audit, and repeatable scenario tests pass.
+**Status:** Complete; payment and signature unit tests pass, and the seeded integration scenario passes twice.
 
 ## Phase 3 — Deterministic allocation (scenario 2)
 Frozen input snapshot, preference/time/application-ID ordering, capacity and accessibility constraints, recorded run/version.

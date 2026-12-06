@@ -1,0 +1,2 @@
+ALTER TABLE "processed_gateway_events" ADD COLUMN "gateway_created_at" timestamp with time zone DEFAULT now() NOT NULL;--> statement-breakpoint
+CREATE UNIQUE INDEX "applications_candidate_id_uq" ON "applications" USING btree ("candidate_id");

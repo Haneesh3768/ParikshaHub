@@ -63,6 +63,7 @@ services:
       AMQP_URL: amqp://pariksha:local-only-change-me@rabbitmq:5672
       REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://object-store:8333
+      PAYMENT_WEBHOOK_SECRET: local-payment-webhook-secret-change-me
     ports:
       - "3001:3001"
     depends_on:
@@ -106,10 +107,13 @@ services:
     command: ["pnpm", "--filter", "@parikshahub/integration-api", "dev"]
     environment:
       PORT: "3003"
+      CANDIDATE_API_URL: http://candidate-api:3001
+      SIMULATOR_ENABLED: "true"
       DATABASE_URL: postgresql://pariksha:local-only-change-me@postgres:5432/parikshahub
       AMQP_URL: amqp://pariksha:local-only-change-me@rabbitmq:5672
       REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://object-store:8333
+      PAYMENT_WEBHOOK_SECRET: local-payment-webhook-secret-change-me
     ports:
       - "3003:3003"
     depends_on:

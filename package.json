@@ -1,9 +1,10 @@
 {
-  "name": "parikshahub",
-  "private": true,
-  "packageManager": "pnpm@12.26.0",
-  "scripts": {
-    "dev": "pnpm --parallel --filter \"./apps/*\" dev",
-    "check": "pnpm --recursive check"
-  }
+    "name":  "parikshahub",
+    "private":  true,
+    "packageManager":  "pnpm@12.26.0",
+    "scripts":  {
+                    "dev":  "pnpm --parallel --filter \"./apps/*\" dev",
+                    "check":  "pnpm --recursive check",
+                    "scenario:payment-duplicate":  "node scripts/scenarios/payment-duplicate.mjs"
+                }
 }
