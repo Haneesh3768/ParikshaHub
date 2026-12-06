@@ -1,0 +1,84 @@
+﻿# ParikshaHub: derived requirements and design
+
+## Scope and status
+
+This is a runnable local assessment prototype, not a production examination platform. It implements the minimum required scenarios 1, 2, 4, 7, and 10 with seeded runners. Scenario 16 is covered for corrupt scan quarantine and isolation. The remaining strong-level scenarios are listed in [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md).
+
+There is no candidate authentication, role-based access control, web UI, department integration, result publication/read model, production deployment, demo login, or walkthrough video. Do not expose this stack to real candidates or the public. Demo identifiers and credentials are local-only.
+
+## Requirements derived from the brief
+
+- A gateway callback may be late or duplicated. Payment state must change once, with signed callbacks, a reconciliation audit, and a durable event record.
+- Allocation must respect capacity and accessibility constraints, follow stated preferences, and produce the same result from an equivalent frozen input snapshot.
+- Admit-card generation must survive worker termination. Jobs and active cards are durable, card objects live outside PostgreSQL, and the QR token is checked against active card state.
+- Scan ingestion must resume from partial progress, detect identical and conflicting duplicates, verify a checksum manifest, and isolate unreadable images for operator review.
+- A revised answer key creates a new score revision with its answer-key version, normalization version, scorer version, input hashes, and reason. Replays of the same submission/key/scorer tuple reuse the score revision.
+- Services own their database state. The candidate API owns payment data; the examination API owns allocation, cards, scans, and score history. The integration API calls the candidate API for its signed gateway simulator.
+
+## Architecture
+
+```mermaid
+flowchart LR
+  SIM[Integration API<br/>gateway simulator] -->|signed HTTP callbacks| CAND[Candidate API]
+  CAND --> CDB[(Candidate PostgreSQL)]
+  CAND -->|transactional outbox| MQ[(RabbitMQ topic exchange)]
+  EXAM[Examination API] --> EDB[(Examination PostgreSQL)]
+  EXAM -->|scan outbox| MQ
+  MQ -->|scan.chunk.received| SCAN[Scan validation worker]
+  SCAN -->|HeadObject verification| S3[(SeaweedFS S3)]
+  EXAM -->|PDF and QR storage| S3
+  EDB -->|durable admit-card jobs| CARD1[Admit-card worker 1]
+  EDB -->|durable admit-card jobs| CARD2[Admit-card worker 2]
+  CAND --> REDIS[(Redis)]
+  EXAM --> REDIS
+```
+
+Compose runs three API processes, PostgreSQL databases owned by candidate and examination services, RabbitMQ, Redis, SeaweedFS, two admit-card worker processes, and one scan-validation worker process. The candidate outbox relay publishes application and payment events. The scan-validation worker consumes a durable RabbitMQ queue. Admit-card jobs use PostgreSQL row locks and expiring leases so a worker can recover a job after a crash.
+
+## Decisions
+
+| Decision | Reason and trade-off |
+|---|---|
+| TypeScript, Express, pnpm, Drizzle | Matches the requested stack and gives checked route/domain boundaries plus SQL migrations. |
+| Separate candidate and examination databases | Keeps payment ownership apart from examination state; local compose uses two PostgreSQL containers. |
+| PostgreSQL transactional outbox for payment and scan events | Business state and event intent commit together. The relay waits for RabbitMQ publisher confirms and safely retries. |
+| RabbitMQ durable topic exchange and explicit event versions | Supports asynchronous consumers and future event evolution. Only scan validation currently has a consuming worker. |
+| PostgreSQL lease-based admit-card jobs | Job rows remain durable; `FOR UPDATE SKIP LOCKED` supports parallel workers; a 30-second lease permits recovery after process death. |
+| SeaweedFS S3-compatible object storage | Keeps PDF cards and scan chunks out of relational rows while remaining local and containerized. |
+| Deterministic allocation and SHA-256 input snapshots | Makes equivalent requests verifiable and safely reusable. Hard accessibility constraints are applied before flexible seat reuse. |
+| Dropped answer-key questions are excluded from both score and maximum | Explicit demo policy; this policy must be confirmed with the recruiting authority before real use. |
+| Unknown answer IDs become manual-review records | Avoids silently ignoring data inconsistencies. Manual-review queue operations are not yet authenticated. |
+
+## Scenario matrix
+
+| Assessment scenario | Status | Runner |
+|---|---|---|
+| 1. Late duplicate payment callback | Pass | `pnpm scenario:payment-duplicate -- --seed demo-1` |
+| 2. Deterministic allocation | Pass, small seeded sample | `pnpm scenario:allocation` |
+| 3. Centre cancellation and reassignment | Not implemented | — |
+| 4. Admit-card worker killed/restarted | Pass, four seeded applicants | `pnpm scenario:admit-cards` |
+| 5. Photo change reissue priority | Not implemented | — |
+| 6. Concurrent card downloads | Not implemented | — |
+| 7. Interrupted and duplicate scan upload | Pass, small seeded batch | `pnpm scenario:scan-ingestion` |
+| 8. Human review for unreadable sheets | Partial: corrupt chunks are quarantined and listed; no complete scoring gate | Scan runner |
+| 9. Objection payments/refunds | Not implemented | — |
+| 10. Corrected answer key and dropped question | Pass, small seeded sample | `pnpm scenario:scoring-revisions` |
+| 11. Scoring worker crash during bulk re-score | Not implemented; scoring is synchronous | — |
+| 12. Timed result publication and read-model load | Not implemented | — |
+| 13. SMS/WhatsApp delivery fallback | Not implemented | — |
+| 16. Corrupt image quarantine | Partial: quarantine queue and independent valid-batch completion pass | `pnpm scenario:scan-ingestion` |
+
+The acceptance runners use tiny fixtures. They do not prove behavior at 900,000 to 2,000,000 records.
+
+## Conflicts, open questions, and limitations
+
+- The brief gives large-scale volumes but not retention, privacy, exam calendars, centre selection, or exact scoring policy. These must be confirmed before production.
+- Accessibility pools are modeled as non-overlapping general, ground-floor-only, scribe-only, and dual-access pools. Real centers may need more nuanced capacity constraints.
+- Scan chunks in this prototype are bounded binary image payloads with header checks. It does not perform OCR/OMR or establish candidate identity from image contents.
+- Scoring currently runs synchronously per submission. It does not coordinate a bulk final-key barrier or hold a result-publication time.
+- Several routes are unauthenticated and expose operational/candidate identifiers. This is acceptable only for local demo data.
+- No deployment target, public URL, real monthly infrastructure quote, demo-role logins, or video link is available yet.
+
+## AI use and validation
+
+AI assistance was used to draft and implement parts of the code, tests, and documentation. The repository was checked with TypeScript, unit tests, Compose validation, database migrations, and seeded API scenarios. This does not replace a human review of every line; the author should understand and be prepared to explain the scoring rule, transaction boundaries, queue acknowledgement, lease recovery, and known limitations before the live interview.

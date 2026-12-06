@@ -1,0 +1,44 @@
+﻿# Operations notes
+
+## Local run
+
+Start every container, migration, simulator, and worker from the repository root:
+
+    docker compose up --build -d
+
+Check the APIs and supporting services:
+
+    docker compose ps
+    docker compose logs -f examination-api scan-validation-worker admit-card-worker-1 admit-card-worker-2
+
+Run type checks and tests with `pnpm check`, `pnpm --filter @parikshahub/candidate-api test`, and `pnpm --filter @parikshahub/examination-api test`. Run seeded scenarios from the README. Keep local data with `docker compose down`; remove the volumes only with `docker compose down -v`.
+
+## Services and scaling
+
+- Candidate API: port 3001; owns the candidate/payment database and signed gateway callbacks.
+- Examination API: port 3002; owns its database and allocation, admit-card, scan, and scoring routes.
+- Integration API: port 3003; hosts the signed gateway simulator.
+- Candidate PostgreSQL: host port 5433. Examination PostgreSQL: host port 5434.
+- RabbitMQ management: port 15672. Redis: 6379. SeaweedFS S3: 8333.
+- Admit-card workers: two Compose services. To add copies of the fast worker service: `docker compose up --scale admit-card-worker-2=3 -d`.
+- Scan-validation workers: `docker compose up --scale scan-validation-worker=3 -d`.
+
+The admit-card worker 1 service has a deliberate 12-second processing delay so the kill/restart scenario has a reliable interruption window. Worker 2 has no injected delay. Remove the delay configuration for performance measurements.
+
+## Recovery behavior
+
+- Payment callbacks are signed and idempotent. The candidate outbox is retried if RabbitMQ is unavailable. Reconciliation checks are recorded in the same database transaction as callback processing.
+- Allocation runs are built from a normalized snapshot and serialized by a PostgreSQL advisory lock. A repeated input hash reuses its completed run.
+- Admit-card job claims are leases. If a worker stops mid-job, another worker can reclaim after the 30-second lease expires. S3 keys and database uniqueness constraints prevent duplicate active cards for the same job.
+- Scan chunk records and outbox events commit together after the S3 object write. The scan-validation consumer ACKs only after the object exists and its event ID is recorded. Invalid events land in a durable dead-letter queue; manual DLQ replay tooling is not implemented.
+- Database containers and S3 files use named volumes. Backups, restore drills, retention, and encryption-at-rest are not configured in this local prototype.
+
+## Capacity and failure limits
+
+The assessment describes 2,000,000 result lookups in an hour (about 556 lookups/second on average) and 900,000 notifications in 30 minutes (500 sends/second). The prototype has no result lookup read model, notification sender, horizontal API load test, or public deployment, so it has no measured capacity claim. The only scenario fixtures are small. A production test must measure database contention, RabbitMQ queue depth, object-store throughput, worker retry rates, and API latency at representative data volumes.
+
+No provider/region or deployment shape has been chosen, so a monthly cloud cost is not estimated here. A quote needs the target region, database sizing/HA, retained image/PDF volume, egress, and notification-vendor pricing.
+
+## Security and alerts still required
+
+There is no login or role authorization. Local default passwords and simulator secrets are not production credentials. Before deployment, add candidate/department/operator auth, secret management, TLS, request limits, PII access audit, backups, and retention policies. Alert on outbox age, queue depth/DLQ growth, expired/retried admit-card jobs, scan quarantine count, database health, and object-store errors. Do not expose these services publicly until those controls exist.

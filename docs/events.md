@@ -1,0 +1,36 @@
+# Events and queues
+
+All messages use JSON and carry an event ID, event type, schema version, and occurrence timestamp. RabbitMQ uses the durable topic exchange `parikshahub.events.v1`. Producers persist event intent in the service-owned PostgreSQL outbox before publishing, wait for publisher confirms, then mark the outbox row published. A crash between publish and marking may deliver a duplicate; consumers must be idempotent.
+
+## Catalog
+
+| Event | Version | Producer | Consumer/queue | Payload | Retry and failure behavior |
+|---|---:|---|---|---|---|
+| `application.submitted` | 1 | Candidate API outbox | No consumer currently | `{ applicationId, candidateId }` | Persistent publish-confirm relay retries unpublished rows. |
+| `payment.intent.created` | 1 | Candidate API outbox | No consumer currently | `{ paymentIntentId, applicationId, amountPaisa }` | Same outbox behavior. |
+| `payment.paid` | 1 | Candidate API outbox | No consumer currently | `{ paymentIntentId, applicationId, amountPaisa, gatewayTransactionReference }` | Same outbox behavior; event dedupe key is unique per intent/type. |
+| `payment.failed` | 1 | Candidate API outbox | No consumer currently | Same payment identity and amount fields | Same outbox behavior. |
+| `scan.chunk.received` | 1 | Examination API scan outbox | `scan.validation.v1`, consumed by `scan-validation-worker` | `{ batchId, chunkIndex, checksum, objectKey }` | Persistent queue; the worker checks S3 object existence and matches its stored checksum reference, writes its event ID to `processed_scan_events`, marks the chunk verified, then ACKs. Invalid/failed messages are rejected to `parikshahub.dead-letter.v1` / `scan.validation.dlq.v1`. No automatic retry policy is configured for the DLQ. |
+
+## Envelope
+
+```json
+{
+  "id": "event UUID",
+  "type": "scan.chunk.received",
+  "schemaVersion": 1,
+  "occurredAt": "2026-12-06T00:00:00.000Z",
+  "data": {
+    "batchId": "batch UUID",
+    "chunkIndex": 0,
+    "checksum": "sha256 hex",
+    "objectKey": "scan-batches/batch-id/chunk-0-hash"
+  }
+}
+```
+
+AMQP message properties include persistent delivery, `messageId`, `type`, JSON content type, and a `schemaVersion` header. Consumers reject unsupported types/versions to the dead-letter queue rather than interpreting a newer payload as the old shape.
+
+## Non-broker work
+
+Admit-card generation uses durable `admit_card_jobs` rows claimed with `FOR UPDATE SKIP LOCKED` and a 30-second lease. The two admit-card workers are independent replicas of one worker kind; they do not consume RabbitMQ messages. Scoring is synchronous and currently emits no events. Department notifications, result publication, and SMS/WhatsApp messages are not implemented. These are known gaps, not claimed queues.

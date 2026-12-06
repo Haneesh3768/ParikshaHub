@@ -1,0 +1,379 @@
+openapi: 3.1.0
+info:
+  title: ParikshaHub Local APIs
+  version: 0.6.0
+  description: >-
+    Local assessment prototype APIs. Routes have no authentication and must not be
+    exposed to real candidates. Department endpoints are not implemented.
+servers:
+  - url: http://localhost:3001
+    description: Candidate API
+  - url: http://localhost:3002
+    description: Examination API
+  - url: http://localhost:3003
+    description: Integration simulator API
+paths:
+  /healthz:
+    get:
+      summary: Check service health
+      description: Available on all three API ports.
+      responses:
+        "200": { description: Healthy }
+        "503": { description: Database unavailable }
+  /applications:
+    post:
+      servers: [{ url: http://localhost:3001 }]
+      summary: Create or retrieve a candidate application
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [candidateId], properties: { candidateId: { type: string, maxLength: 100 } } }
+      responses:
+        "200": { description: Application ID and state }
+        "400": { description: Invalid candidate ID }
+  /applications/{applicationId}/payment-intents:
+    post:
+      servers: [{ url: http://localhost:3001 }]
+      summary: Create or retrieve the application's idempotent payment intent
+      parameters:
+        - { in: path, name: applicationId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Existing or newly created intent }
+        "400": { description: Invalid application ID }
+        "404": { description: Application not found }
+  /applications/{applicationId}/payment:
+    get:
+      servers: [{ url: http://localhost:3001 }]
+      summary: Read payment status
+      parameters:
+        - { in: path, name: applicationId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Payment intent state }
+        "404": { description: Intent not found }
+  /payment-callbacks:
+    post:
+      servers: [{ url: http://localhost:3001 }]
+      summary: Apply a signed gateway callback idempotently
+      parameters:
+        - { in: header, name: x-gateway-signature, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GatewayEvent' }
+      responses:
+        "200": { description: Processed or duplicate callback }
+        "401": { description: Invalid HMAC signature }
+        "404": { description: Payment intent not found }
+        "409": { description: Transaction reference conflict }
+  /payment-reconciliations:
+    post:
+      servers: [{ url: http://localhost:3001 }]
+      summary: Reconcile a signed gateway status query and write an audit record
+      parameters:
+        - { in: header, name: x-gateway-signature, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GatewayEvent' }
+      responses:
+        "200": { description: Reconciled result }
+        "401": { description: Invalid HMAC signature }
+        "404": { description: Intent not found }
+  /simulator/gateway/timeouts:
+    post:
+      servers: [{ url: http://localhost:3003 }]
+      summary: Simulate a gateway timeout without delivering a callback
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [paymentIntentId], properties: { paymentIntentId: { type: string, format: uuid } } }
+      responses:
+        "200": { description: Timeout simulated }
+        "404": { description: Simulator disabled }
+  /simulator/gateway/callbacks:
+    post:
+      servers: [{ url: http://localhost:3003 }]
+      summary: Deliver one or more signed gateway callbacks
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [eventId, paymentIntentId, outcome, gatewayTransactionReference]
+              properties:
+                eventId: { type: string }
+                paymentIntentId: { type: string, format: uuid }
+                outcome: { type: string, enum: [success, failure] }
+                gatewayTransactionReference: { type: string }
+                duplicateCount: { type: integer, minimum: 1, maximum: 5, default: 1 }
+                delayMs: { type: integer, minimum: 0, maximum: 60000, default: 0 }
+                eventAgeMs: { type: integer, minimum: 0, maximum: 86400000, default: 0 }
+                parallel: { type: boolean, default: false }
+      responses:
+        "200": { description: Callback deliveries completed }
+        "400": { description: Invalid simulator request }
+        "502": { description: Candidate API delivery failed }
+  /simulator/gateway/status-query:
+    post:
+      servers: [{ url: http://localhost:3003 }]
+      summary: Sign and forward a simulated gateway status query
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/GatewayStatusQuery' }
+      responses:
+        "200": { description: Reconciliation result }
+        "502": { description: Candidate API unavailable }
+  /allocation/runs:
+    post:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Run deterministic allocation from a frozen input snapshot
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AllocationInput' }
+      responses:
+        "201": { description: New complete allocation run }
+        "400": { description: Invalid snapshot }
+        "409": { description: Capacity or accessibility shortfall; run is not made current }
+  /allocation/current:
+    get:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Read the current allocation run and its assignments
+      responses:
+        "200": { description: Current snapshot and assignments }
+        "404": { description: No current run }
+  /allocation/runs/{runId}:
+    get:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Read a paginated allocation run
+      parameters:
+        - { in: path, name: runId, required: true, schema: { type: string, format: uuid } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200": { description: Allocation run and assignment page }
+        "404": { description: Run not found }
+  /admit-cards/jobs:
+    post:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Enqueue one durable admit-card job per allocation assignment
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [runId], properties: { runId: { type: string, format: uuid } } }
+      responses:
+        "202": { description: Jobs enqueued or existing job set returned }
+        "404": { description: Completed allocation run not found }
+    get:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Read job and card state for an allocation run
+      parameters:
+        - { in: query, name: runId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Job states and card metadata }
+  /admit-cards/status/{candidateId}:
+    get:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Read a candidate's card-generation status and active card metadata
+      parameters:
+        - { in: path, name: candidateId, required: true, schema: { type: string } }
+        - { in: query, name: runId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Job status and card metadata }
+        "404": { description: Job not found }
+  /admit-cards/verify:
+    get:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Check whether a QR token maps to an active admit card
+      parameters:
+        - { in: query, name: token, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Token is valid and card is active }
+        "404": { description: Token is invalid or card is inactive }
+  /scans/batches:
+    post:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Create or retrieve an idempotent scan batch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [idempotencyKey, runId, totalChunks], properties: { idempotencyKey: { type: string }, runId: { type: string, format: uuid }, totalChunks: { type: integer, minimum: 1, maximum: 10000 } } }
+      responses:
+        "201": { description: Batch created }
+        "200": { description: Existing batch returned }
+        "409": { description: Idempotency key reused with different input }
+  /scans/batches/{batchId}:
+    get:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Read partial or completed batch state and chunk checksums
+      parameters:
+        - { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Batch and ordered chunks }
+        "404": { description: Batch not found }
+  /scans/batches/{batchId}/chunks/{chunkIndex}:
+    put:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Upload or replay one checksum-verified scan image chunk
+      parameters:
+        - { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
+        - { in: path, name: chunkIndex, required: true, schema: { type: integer, minimum: 0 } }
+        - { in: header, name: x-image-content-type, required: true, schema: { type: string, enum: [image/png, image/jpeg] } }
+        - { in: header, name: x-chunk-sha256, required: false, schema: { type: string, pattern: '^[a-f0-9]{64}$' } }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        "201": { description: New chunk stored and validation event written }
+        "200": { description: Identical chunk replay }
+        "409": { description: Conflicting chunk already stored }
+        "422": { description: Checksum mismatch or corrupt image quarantined }
+  /scans/quarantine:
+    get:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Read paginated quarantined scan batches for operator review
+      parameters:
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 100, default: 50 } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200": { description: Quarantine queue page }
+  /scans/batches/{batchId}/complete:
+    post:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Complete a batch after all chunks are stored and queue-verified
+      parameters:
+        - { in: path, name: batchId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Manifest completed or idempotent replay }
+        "409": { description: Missing, invalid, or not-yet-verified chunks }
+  /scoring/exams/{examCode}/answer-keys:
+    post:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Publish the next versioned answer key with a change reason
+      parameters:
+        - { in: path, name: examCode, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [key, normalizationVersion, scorerVersion, changeReason]
+              properties:
+                key: { type: object, additionalProperties: { $ref: '#/components/schemas/AnswerRule' } }
+                normalizationVersion: { type: string, enum: [choice-v1] }
+                scorerVersion: { type: string }
+                changeReason: { type: string }
+      responses:
+        "201": { description: New current answer-key version }
+        "400": { description: Invalid key or version }
+  /scoring/exams/{examCode}/submissions:
+    post:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Store an immutable candidate answer submission
+      parameters:
+        - { in: path, name: examCode, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [candidateId, answers], properties: { candidateId: { type: string }, answers: { type: object, additionalProperties: { oneOf: [{ type: string }, { type: number }, { type: 'null' }] } } } }
+      responses:
+        "201": { description: Submission stored }
+        "200": { description: Same submission replayed }
+        "409": { description: Candidate submission is immutable }
+  /scoring/submissions/{submissionId}/recalculate:
+    post:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Score a submission against the current or explicitly selected key version
+      parameters:
+        - { in: path, name: submissionId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { answerKeyVersionId: { type: string, format: uuid } } }
+      responses:
+        "201": { description: New score revision with provenance }
+        "200": { description: Existing revision replayed }
+        "404": { description: Submission not found }
+  /scoring/submissions/{submissionId}/revisions:
+    get:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Read score revision history with key version and reason
+      parameters:
+        - { in: path, name: submissionId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Ordered revisions }
+  /scoring/exams/{examCode}/manual-review:
+    get:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Read open and closed scoring manual-review items
+      parameters:
+        - { in: path, name: examCode, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Manual-review items }
+components:
+  schemas:
+    GatewayEvent:
+      type: object
+      required: [eventId, paymentIntentId, outcome, gatewayTransactionReference, gatewayCreatedAt]
+      properties:
+        eventId: { type: string }
+        paymentIntentId: { type: string, format: uuid }
+        outcome: { type: string, enum: [success, failure] }
+        gatewayTransactionReference: { type: string }
+        gatewayCreatedAt: { type: string, format: date-time }
+    GatewayStatusQuery:
+      type: object
+      required: [eventId, paymentIntentId, outcome, gatewayTransactionReference]
+      properties:
+        eventId: { type: string }
+        paymentIntentId: { type: string, format: uuid }
+        outcome: { type: string, enum: [success, failure] }
+        gatewayTransactionReference: { type: string }
+    AllocationInput:
+      type: object
+      required: [examDate, applicants, capacities]
+      properties:
+        examDate: { type: string, format: date }
+        applicants: { type: array, items: { $ref: '#/components/schemas/Applicant' } }
+        capacities: { type: array, items: { $ref: '#/components/schemas/SeatCapacity' } }
+    Applicant:
+      type: object
+      required: [candidateId, applicationTime, preferences, shiftId, needsGroundFloor, requiresScribe]
+      properties:
+        candidateId: { type: string }
+        applicationTime: { type: string, format: date-time }
+        preferences: { type: array, minItems: 3, maxItems: 3, items: { type: string } }
+        shiftId: { type: string }
+        needsGroundFloor: { type: boolean }
+        requiresScribe: { type: boolean }
+    SeatCapacity:
+      type: object
+      required: [centerId, shiftId, general, groundOnly, scribeOnly, dual]
+      properties:
+        centerId: { type: string }
+        shiftId: { type: string }
+        general: { type: integer, minimum: 0 }
+        groundOnly: { type: integer, minimum: 0 }
+        scribeOnly: { type: integer, minimum: 0 }
+        dual: { type: integer, minimum: 0 }
+    AnswerRule:
+      type: object
+      required: [answer, marks]
+      properties:
+        answer: { type: string }
+        marks: { type: integer, minimum: 0 }
+        dropped: { type: boolean, default: false }

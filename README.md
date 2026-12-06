@@ -60,3 +60,19 @@ Run after the Compose stack is up:
     pnpm scenario:scoring-revisions
 
 The scenario publishes an initial key, records a candidate submission, scores it, publishes a corrected key that also drops one question, and recalculates. It verifies score provenance, deterministic replay for both key versions, revision history, and manual-review creation for an unknown question.
+
+## Checks and worker scaling
+
+Run all TypeScript checks with `pnpm check`; run candidate payment tests with `pnpm --filter @parikshahub/candidate-api test` and examination domain tests with `pnpm --filter @parikshahub/examination-api test`.
+
+Scale the scan-validation consumer with `docker compose up --scale scan-validation-worker=3 -d`. Scale the second admit-card worker service with `docker compose up --scale admit-card-worker-2=3 -d`.
+
+## Documentation
+
+- [Solution, requirements, architecture, scenario status, and limitations](docs/solution.md)
+- [OpenAPI specification](docs/openapi.yaml)
+- [Event and queue catalog](docs/events.md)
+- [Operations and capacity notes](docs/operations.md)
+- [Implementation plan and phase status](IMPLEMENTATION_PLAN.md)
+
+This repository is not deployed publicly. It has no login accounts or walkthrough video. Do not use the local demo data or default credentials for production.
