@@ -51,6 +51,16 @@ paths:
       responses:
         "200": { description: Payment intent state }
         "404": { description: Intent not found }
+  /payment-intents/{paymentIntentId}:
+    get:
+      servers: [{ url: http://localhost:3001 }]
+      summary: Read payment status by payment-intent ID
+      parameters:
+        - { in: path, name: paymentIntentId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Payment state, linked application ID, and amount }
+        "400": { description: Invalid payment-intent ID }
+        "404": { description: Intent not found }
   /applications/{applicationId}/objections:
     post:
       servers: [{ url: http://localhost:3001 }]

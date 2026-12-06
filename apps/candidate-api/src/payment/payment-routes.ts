@@ -117,6 +117,29 @@ paymentRouter.get("/applications/:applicationId/payment", async (request, respon
   }
 });
 
+paymentRouter.get("/payment-intents/:paymentIntentId", async (request, response, next) => {
+  try {
+    const paymentIntentId = request.params.paymentIntentId;
+    if (!UUID_PATTERN.test(paymentIntentId)) {
+      response.status(400).json({ error: "invalid_payment_intent_id" });
+      return;
+    }
+    const [intent] = await db.select().from(paymentIntents).where(eq(paymentIntents.id, paymentIntentId));
+    if (!intent) {
+      response.status(404).json({ error: "payment_intent_not_found" });
+      return;
+    }
+    response.json({
+      paymentIntentId: intent.id,
+      applicationId: intent.applicationId,
+      status: intent.status,
+      amountPaisa: intent.amountPaisa,
+    });
+  } catch (error) {
+    next(error);
+  }
+});
+
 // The local simulator treats objection capture/refund as gateway-accepted. It keeps
 // the money ledger and domain decision in one transaction; a real gateway adapter
 // can replace these two simulator boundaries without changing the idempotency keys.
