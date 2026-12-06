@@ -10,7 +10,9 @@ Requirements: Docker with Docker Compose.
 
     docker compose up --build -d
 
-PostgreSQL is available on localhost:5433. Candidate, examination, and integration APIs expose the health route on ports 3001, 3002, and 3003. RabbitMQ management is at http://localhost:15672 (local credentials: pariksha / local-only-change-me). The local S3-compatible endpoint is at http://localhost:8333.
+PostgreSQL is available on localhost:5433. Candidate, examination, and integration APIs expose the health route on ports 3001, 3002, and 3003. Open the local operator dashboard at http://localhost:3002/ to inspect service health, allocation/card status, scan quarantine reviews, payment/result lookups, scoring, notifications, and scenario commands. RabbitMQ management is at http://localhost:15672 (local credentials: pariksha / local-only-change-me). The local S3-compatible endpoint is at http://localhost:8333.
+
+The dashboard loads from the examination API at port 3002. Keep the browser URL on `localhost` or `127.0.0.1`; local cross-API health and payment lookups are restricted to those origins.
 
 Stop containers and keep local data:
 
@@ -125,4 +127,4 @@ Scale the scan-validation consumer with `docker compose up --scale scan-validati
 - [Operations and capacity notes](docs/operations.md)
 - [Implementation plan and phase status](IMPLEMENTATION_PLAN.md)
 
-This repository is not deployed publicly. It has no login accounts or walkthrough video. Do not use the local demo data or default credentials for production.
+This repository is not deployed publicly. The operator dashboard and APIs have no login or role authorization; it is for local demo data only. A walkthrough video is still outstanding. Do not expose the stack or use the default credentials for production.

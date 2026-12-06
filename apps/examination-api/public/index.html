@@ -1,0 +1,144 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="theme-color" content="#101a2b">
+  <title>ParikshaHub · Local Console</title>
+  <style>
+    :root{color-scheme:light;--ink:#182437;--muted:#66758a;--line:#e1e7ef;--paper:#f3f6fa;--card:#fff;--nav:#101a2b;--blue:#315be8;--blue2:#eaf0ff;--green:#087a55;--greenbg:#e5f6ef;--amber:#986200;--amberbg:#fff5db;--red:#b33e48;--redbg:#fff0f1;--shadow:0 10px 28px #16233b0b}
+    *{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font:14px/1.5 Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif}button,input,select,textarea{font:inherit}button{cursor:pointer}.shell{min-height:100vh;display:grid;grid-template-columns:235px 1fr}.sidebar{background:var(--nav);color:#fff;padding:25px 15px;display:flex;flex-direction:column;gap:25px}.brand{display:flex;align-items:center;gap:11px;padding:0 8px}.brand-mark{width:38px;height:38px;border-radius:12px;background:#3c63ef;display:grid;place-items:center;font-weight:800;font-size:18px}.brand strong{display:block;font-size:15px;letter-spacing:.2px}.brand small{color:#9aa9bf;font-size:11px}.nav-label{color:#7e8ca2;font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:1px;padding:0 10px;margin-bottom:6px}.nav{display:grid;gap:5px}.nav button{border:0;background:transparent;color:#b8c4d5;text-align:left;padding:10px 12px;border-radius:9px;display:flex;gap:10px;align-items:center}.nav button:hover,.nav button.active{background:#202e46;color:white}.nav .ico{width:18px;text-align:center;font-size:15px}.side-note{margin-top:auto;color:#8796ab;font-size:11px;padding:12px;border-top:1px solid #26334a}.main{min-width:0}.topbar{height:74px;background:white;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 30px;position:sticky;top:0;z-index:2}.crumb{font-size:12px;color:var(--muted)}.topbar h1{font-size:19px;margin:1px 0 0}.top-actions{display:flex;align-items:center;gap:12px}.local-pill{font-size:11px;border:1px solid #ecd8a5;background:#fff8e6;color:#795400;padding:5px 9px;border-radius:99px;font-weight:650}.content{max-width:1500px;margin:0 auto;padding:25px 30px 50px}.page{display:none}.page.active{display:block}.intro{display:flex;justify-content:space-between;align-items:flex-end;margin-bottom:20px;gap:16px}.intro h2{font-size:22px;line-height:1.2;margin:0 0 5px;letter-spacing:-.4px}.intro p{color:var(--muted);margin:0}.btn{border:1px solid var(--line);background:#fff;color:var(--ink);padding:8px 12px;border-radius:8px;font-weight:650;font-size:12px}.btn:hover{border-color:#b8c6d9;background:#f9fbff}.btn.primary{background:var(--blue);border-color:var(--blue);color:#fff}.btn.primary:hover{background:#2349ce}.btn.small{padding:6px 9px;font-size:11px}.btn.danger{color:var(--red);border-color:#f1c8cc}.status-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin-bottom:17px}.card{background:var(--card);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}.service{padding:15px 17px;display:flex;align-items:center;justify-content:space-between}.service-name{display:flex;align-items:center;gap:11px}.service-icon{width:34px;height:34px;border-radius:10px;background:#f0f3f8;display:grid;place-items:center}.service-name strong{display:block;font-size:13px}.service-name small{color:var(--muted);font-size:11px}.badge{font-size:10px;font-weight:700;padding:4px 8px;border-radius:30px}.badge.ok{background:var(--greenbg);color:var(--green)}.badge.pending{background:var(--amberbg);color:var(--amber)}.badge.error{background:var(--redbg);color:var(--red)}.metric-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px;margin-bottom:17px}.metric{padding:16px 17px}.metric-label{color:var(--muted);font-size:11px;font-weight:600}.metric-value{font-size:23px;font-weight:750;margin:6px 0 0;letter-spacing:-.5px}.metric-foot{font-size:10px;color:#8b97a8;margin-top:1px}.two-col{display:grid;grid-template-columns:minmax(0,1.45fr) minmax(290px,.85fr);gap:15px}.panel{padding:18px;margin-bottom:15px}.panel-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:13px}.panel-head h3{font-size:14px;margin:0}.panel-head p{font-size:11px;color:var(--muted);margin:2px 0 0}.table-wrap{overflow:auto}table{border-collapse:collapse;width:100%;font-size:12px}th{text-align:left;color:#7b8797;font-weight:650;font-size:10px;text-transform:uppercase;letter-spacing:.5px;padding:9px 9px;border-bottom:1px solid var(--line)}td{padding:10px 9px;border-bottom:1px solid #eef1f5;white-space:nowrap}tr:last-child td{border-bottom:0}.mono{font-family:ui-monospace,SFMono-Regular,Consolas,monospace;font-size:11px}.muted{color:var(--muted)}.empty{padding:28px 14px;text-align:center;color:var(--muted);font-size:12px}.field-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.field{display:grid;gap:5px;min-width:160px;flex:1}.field label{font-size:11px;color:var(--muted);font-weight:650}.field input,.field select,.field textarea{border:1px solid #d7dfeb;border-radius:8px;background:white;padding:9px 10px;outline:none;color:var(--ink);min-width:0}.field input:focus,.field select:focus,.field textarea:focus{border-color:#7994f5;box-shadow:0 0 0 3px #315be819}.form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.form-grid .wide{grid-column:1/-1}.form-actions{display:flex;justify-content:flex-end;margin-top:13px}.result-box{background:#f6f8fb;border:1px solid var(--line);border-radius:9px;padding:12px;margin-top:12px;max-height:420px;overflow:auto;white-space:pre-wrap;word-break:break-word;font:11px/1.55 ui-monospace,SFMono-Regular,Consolas,monospace}.queue-list{display:grid;gap:12px}.quarantine-card{padding:16px}.q-head{display:flex;justify-content:space-between;align-items:flex-start;gap:12px}.q-head h3{margin:0 0 4px;font-size:13px}.q-meta{font-size:11px;color:var(--muted)}.chunk-row{display:flex;align-items:center;justify-content:space-between;border-top:1px solid #edf1f6;padding:8px 0;font-size:11px;gap:12px}.history{border-left:2px solid #dce4f0;padding:1px 0 1px 11px;margin:8px 0;color:var(--muted);font-size:11px}.review-form{margin-top:12px;background:#f7f9fc;padding:12px;border-radius:9px}.review-form[hidden]{display:none}.review-history{margin-top:10px}.toast{position:fixed;bottom:20px;right:22px;padding:10px 14px;border-radius:9px;background:#17243a;color:#fff;font-size:12px;box-shadow:var(--shadow);z-index:10;opacity:0;transform:translateY(8px);transition:.2s;pointer-events:none}.toast.show{opacity:1;transform:translateY(0)}.command-list{display:grid;gap:9px}.command{padding:12px 14px;display:flex;justify-content:space-between;align-items:center;gap:12px}.command code{font-size:12px;color:#243650}.subnav{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:17px}.subnav button{padding:7px 11px;border-radius:99px;border:1px solid var(--line);background:#fff;color:var(--muted);font-size:11px;font-weight:650}.subnav button.active{background:var(--blue2);border-color:#ccdaff;color:#2349ce}.split{display:grid;grid-template-columns:1fr 1fr;gap:14px}.notice{background:#f3f6fb;border:1px solid var(--line);padding:11px 13px;border-radius:9px;color:#53647a;font-size:11px}.section-title{font-size:16px;margin:0 0 4px}.section-desc{color:var(--muted);font-size:12px;margin:0 0 16px}@media(max-width:900px){.shell{grid-template-columns:70px 1fr}.sidebar{padding:20px 9px;align-items:center}.brand{padding:0}.brand-copy,.nav-label,.nav button .nav-text,.side-note{display:none}.nav{width:100%}.nav button{justify-content:center;padding:11px 0}.nav button .ico{font-size:18px}.topbar{padding:0 20px}.content{padding:20px}.two-col{grid-template-columns:1fr}}@media(max-width:620px){.shell{display:block}.sidebar{height:58px;position:fixed;bottom:0;left:0;right:0;z-index:5;flex-direction:row;padding:5px 8px}.brand,.nav-label,.side-note{display:none}.nav{display:flex;justify-content:space-around}.nav button{flex:1;padding:7px 0;display:grid;gap:0;font-size:9px}.nav button .ico{font-size:15px}.nav button .nav-text{display:block!important}.main{padding-bottom:60px}.topbar{height:62px;padding:0 14px}.topbar h1{font-size:16px}.top-actions .local-pill{display:none}.content{padding:17px 13px}.status-grid{grid-template-columns:1fr}.metric-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}.metric{padding:12px}.metric-value{font-size:20px}.intro{align-items:flex-start;flex-direction:column}.form-grid,.split{grid-template-columns:1fr}.form-grid .wide{grid-column:auto}.panel{padding:14px}.q-head{flex-direction:column}.command{align-items:flex-start}.command code{word-break:break-all}}
+  </style>
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand"><div class="brand-mark">P</div><div class="brand-copy"><strong>ParikshaHub</strong><small>Operations console</small></div></div>
+    <div><div class="nav-label">Workspace</div><nav class="nav">
+      <button class="active" data-page="overview"><span class="ico">◫</span><span class="nav-text">Overview</span></button>
+      <button data-page="scans"><span class="ico">▧</span><span class="nav-text">Scan review</span></button>
+      <button data-page="lookup"><span class="ico">⌕</span><span class="nav-text">Candidate lookup</span></button>
+      <button data-page="exam-ops"><span class="ico">▤</span><span class="nav-text">Exam operations</span></button>
+      <button data-page="scenarios"><span class="ico">▶</span><span class="nav-text">Demo scenarios</span></button>
+    </nav></div>
+    <div class="side-note">Local development console<br>Demo data only · no sign-in</div>
+  </aside>
+  <main class="main">
+    <header class="topbar"><div><div class="crumb">ParikshaHub / <span id="crumb">Overview</span></div><h1 id="page-title">Operations overview</h1></div><div class="top-actions"><span class="local-pill">LOCAL DEMO</span><button class="btn" id="refresh-all">↻ Refresh</button></div></header>
+    <div class="content">
+      <section class="page active" id="page-overview">
+        <div class="intro"><div><h2>System at a glance</h2><p>Service health, current allocation, and outstanding scan reviews.</p></div></div>
+        <div class="status-grid" id="health-cards"><div class="card service"><span class="muted">Checking services…</span></div></div>
+        <div class="metric-grid">
+          <div class="card metric"><div class="metric-label">Current allocation</div><div class="metric-value" id="metric-run">—</div><div class="metric-foot" id="metric-run-foot">No current run</div></div>
+          <div class="card metric"><div class="metric-label">Assigned candidates</div><div class="metric-value" id="metric-seats">—</div><div class="metric-foot">In the current run</div></div>
+          <div class="card metric"><div class="metric-label">Pending scan alerts</div><div class="metric-value" id="metric-alerts">—</div><div class="metric-foot">Need an operator decision</div></div>
+          <div class="card metric"><div class="metric-label">Active admit cards</div><div class="metric-value" id="metric-scans">—</div><div class="metric-foot">For the current allocation</div></div>
+        </div>
+        <div class="two-col">
+          <div class="card panel"><div class="panel-head"><div><h3>Current seat allocation</h3><p id="run-summary">Refresh to load the current run.</p></div><button class="btn small" id="refresh-allocation">Refresh</button></div><div class="table-wrap" id="allocation-table"></div></div>
+          <div class="card panel"><div class="panel-head"><div><h3>Admit-card jobs</h3><p>Job status for the current allocation.</p></div><button class="btn small" id="refresh-cards">Refresh</button></div><div id="card-summary" class="empty">Waiting for allocation data.</div><div class="table-wrap" id="cards-table"></div></div>
+        </div>
+      </section>
+
+      <section class="page" id="page-scans">
+        <div class="intro"><div><h2>Scan quarantine review</h2><p>Inspect unreadable uploads, acknowledge the alert, and record a rescan decision.</p></div><button class="btn" id="refresh-quarantine">↻ Refresh queue</button></div>
+        <div class="notice" style="margin-bottom:14px">Review entries are durable and idempotent. A decision does not release the original file: quarantined batches remain blocked from scoring. Reviewer IDs are local demo values and are not authenticated.</div>
+        <div class="queue-list" id="quarantine-list"><div class="card empty">Loading scan review queue…</div></div>
+      </section>
+
+      <section class="page" id="page-lookup">
+        <div class="intro"><div><h2>Candidate lookup</h2><p>Inspect local payment status or a published result by identifier.</p></div></div>
+        <div class="split">
+          <div class="card panel"><div class="panel-head"><div><h3>Payment status</h3><p>Look up by application UUID.</p></div></div><form id="payment-form"><div class="field"><label for="application-id">Application ID</label><input id="application-id" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required></div><div class="form-actions"><button class="btn primary">Check payment</button></div></form><pre class="result-box" id="payment-result" hidden></pre></div>
+          <div class="card panel"><div class="panel-head"><div><h3>Published result</h3><p>Look up by exam code and candidate ID.</p></div></div><form id="result-form" class="form-grid"><div class="field"><label for="result-exam">Exam code</label><input id="result-exam" placeholder="EXAM-2026" required></div><div class="field"><label for="result-candidate">Candidate ID</label><input id="result-candidate" placeholder="candidate-001" required></div><div class="wide form-actions"><button class="btn primary">Find result</button></div></form><pre class="result-box" id="result-output" hidden></pre></div>
+        </div>
+      </section>
+
+      <section class="page" id="page-exam-ops">
+        <div class="intro"><div><h2>Exam operations</h2><p>Review scoring queue, manual-review items, results, and notification delivery.</p></div></div>
+        <div class="card panel"><form id="exam-ops-form" class="field-row"><div class="field"><label for="ops-exam">Exam code</label><input id="ops-exam" placeholder="EXAM-2026" required></div><button class="btn primary" style="align-self:end">Load exam status</button></form></div>
+        <div class="split">
+          <div class="card panel"><div class="panel-head"><div><h3>Scoring jobs</h3><p>Durable recalculation queue status.</p></div></div><pre class="result-box" id="score-status">Enter an exam code above.</pre></div>
+          <div class="card panel"><div class="panel-head"><div><h3>Notification delivery</h3><p>SMS and WhatsApp job status.</p></div></div><pre class="result-box" id="notify-status">Enter an exam code above.</pre></div>
+        </div>
+        <div class="card panel"><div class="panel-head"><div><h3>Manual scoring review</h3><p>Unknown or inconsistent answer data awaiting review.</p></div></div><div id="manual-review" class="empty">Enter an exam code above.</div></div>
+        <div class="card panel"><div class="panel-head"><div><h3>Published results</h3><p>First 100 rows from the result read model.</p></div><button class="btn small" id="load-results" disabled>Load results</button></div><div class="table-wrap" id="results-table"></div></div>
+      </section>
+
+      <section class="page" id="page-scenarios">
+        <div class="intro"><div><h2>Demo scenarios</h2><p>Copy a verified scenario command and run it from the repository root in PowerShell.</p></div></div>
+        <div class="notice" style="margin-bottom:14px">The UI is read-only for scenario execution. It won’t start or mutate large test runs from your browser.</div>
+        <div class="command-list" id="scenario-commands"></div>
+      </section>
+    </div>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+<script>
+(() => {
+  const exam = window.location.origin;
+  const candidate = 'http://localhost:3001';
+  const integration = 'http://localhost:3003';
+  const $ = (selector, root=document) => root.querySelector(selector);
+  const esc = (value) => String(value ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const shortId = (value) => value ? `${value.slice(0,8)}…${value.slice(-4)}` : '—';
+  const fmtDate = (value) => value ? new Date(value).toLocaleString() : '—';
+  const toast = (message) => { const node=$('#toast'); node.textContent=message; node.classList.add('show'); setTimeout(()=>node.classList.remove('show'),2600); };
+  async function getJson(url) { const response=await fetch(url); let body; try{body=await response.json()}catch{body={error:'invalid_json_response'}}; if(!response.ok) throw new Error(body.error || `HTTP ${response.status}`); return body; }
+  async function postJson(url, body) { const response=await fetch(url,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(body)}); let data; try{data=await response.json()}catch{data={error:'invalid_json_response'}}; if(!response.ok) throw new Error(data.error || `HTTP ${response.status}`); return data; }
+  function showJson(selector, data) { const node=$(selector); node.hidden=false; node.textContent=JSON.stringify(data,null,2); }
+  function serviceCard(name, port, status, link) { const ok=status?.status==='ok'; const cls=ok?'ok':'error'; const label=ok?'Online':'Unavailable'; return `<div class="card service"><div class="service-name"><div class="service-icon">◉</div><div><strong>${esc(name)}</strong><small>localhost:${port}</small></div></div><span class="badge ${cls}"><a href="${link}" target="_blank" rel="noreferrer" style="color:inherit;text-decoration:none">${label}</a></span></div>`; }
+  async function refreshHealth() {
+    const checks=[['Candidate API',3001,candidate],['Examination API',3002,exam],['Integration API',3003,integration]];
+    const cards=await Promise.all(checks.map(async ([name,port,base])=>{try{return serviceCard(name,port,await getJson(`${base}/healthz`),`${base}/healthz`)}catch{return serviceCard(name,port,null,`${base}/healthz`)}}));
+    $('#health-cards').innerHTML=cards.join('');
+  }
+  async function refreshAllocation() {
+    try {
+      const data=await getJson(`${exam}/allocation/current`); const assignments=data.assignments||[]; window.currentRunId=data.run.id;
+      $('#metric-run').textContent=`#${data.run.inputHash?.slice(0,7)||'current'}`; $('#metric-run-foot').textContent=`${data.run.examDate} · ${shortId(data.run.id)}`;
+      $('#metric-seats').textContent=assignments.length.toLocaleString(); $('#run-summary').textContent=`Run ${data.run.id} · ${data.run.status} · created ${fmtDate(data.run.createdAt)}`;
+      $('#allocation-table').innerHTML=assignments.length?`<table><thead><tr><th>Candidate</th><th>Center</th><th>Shift</th><th>Seat class</th><th>Preference</th></tr></thead><tbody>${assignments.slice(0,25).map(a=>`<tr><td class="mono">${esc(a.candidateId)}</td><td>${esc(a.centerId)}</td><td>${esc(a.shiftId)}</td><td>${esc(a.seatClass)}</td><td>${esc(a.preferenceRank)}</td></tr>`).join('')}</tbody></table>${assignments.length>25?`<div class="muted" style="padding:8px 9px;font-size:10px">Showing 25 of ${assignments.length} seats.</div>`:''}`:'<div class="empty">No assignments in this run.</div>';
+      await refreshCards();
+    } catch(error) { window.currentRunId=null; $('#metric-run').textContent='—'; $('#metric-seats').textContent='0'; $('#metric-run-foot').textContent='No current run'; $('#run-summary').textContent=error.message; $('#allocation-table').innerHTML='<div class="empty">Create an allocation by running <code>pnpm scenario:allocation</code>.</div>'; $('#card-summary').textContent='No current allocation.'; }
+  }
+  async function refreshCards() {
+    if(!window.currentRunId){$('#card-summary').textContent='No current allocation.';return}
+    try { const data=await getJson(`${exam}/admit-cards/jobs?runId=${encodeURIComponent(window.currentRunId)}`); const counts={}; for(const job of data.jobs||[]) counts[job.status]=(counts[job.status]||0)+1; const active=(data.cards||[]).filter(c=>c.active).length; $('#metric-scans').textContent=active.toLocaleString(); $('#card-summary').innerHTML=`<div class="metric-grid" style="grid-template-columns:repeat(3,1fr);margin:0"><div><div class="metric-label">Jobs</div><strong>${data.jobs.length}</strong></div><div><div class="metric-label">Complete</div><strong>${counts.complete||0}</strong></div><div><div class="metric-label">Active cards</div><strong>${active}</strong></div></div>`; $('#cards-table').innerHTML=(data.jobs||[]).length?`<table><thead><tr><th>Candidate</th><th>Status</th><th>Attempts</th></tr></thead><tbody>${data.jobs.slice(0,12).map(j=>`<tr><td class="mono">${esc(j.candidateId)}</td><td>${esc(j.status)}</td><td>${j.attempts}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No card jobs queued yet.</div>'; } catch(error) { $('#card-summary').textContent=error.message; }
+  }
+  function reviewForm(item) { const id=item.batch.id; return `<form class="review-form" data-review-form="${esc(id)}"><div class="form-grid"><div class="field"><label>Reviewer ID</label><input name="reviewerId" value="operator-demo-1" required></div><div class="field"><label>Decision</label><select name="decision"><option value="rescan_requested">Request a new scan</option><option value="confirmed_unreadable">Confirm unreadable</option></select></div><div class="field wide"><label>Review note</label><textarea name="note" rows="2" minlength="3" required>Image could not be read; request a replacement scan.</textarea></div></div><div class="form-actions"><button class="btn primary small">Save review</button></div></form>`; }
+  async function refreshQuarantine() {
+    try {
+      const data=await getJson(`${exam}/scans/quarantine?limit=100&offset=0`); const items=data.items||[]; $('#metric-alerts').textContent=items.filter(i=>i.alert?.status==='pending').length.toLocaleString();
+      if(!items.length){$('#quarantine-list').innerHTML='<div class="card empty">No quarantined scan batches. Uploads with invalid image headers appear here.</div>';return}
+      $('#quarantine-list').innerHTML=items.map(item=>`<article class="card quarantine-card"><div class="q-head"><div><h3>Batch ${esc(shortId(item.batch.id))}</h3><div class="q-meta">${esc(item.batch.quarantineReason||'Unreadable image')} · Received ${esc(fmtDate(item.batch.createdAt))}</div></div><span class="badge ${item.alert?.status==='pending'?'pending':'ok'}">${esc(item.alert?.status||'alert missing')}</span></div><div class="q-meta" style="margin-top:8px">${(item.chunks||[]).length} chunk(s) · status: <strong>${esc(item.batch.status)}</strong></div><div style="margin-top:8px">${(item.chunks||[]).map(c=>`<div class="chunk-row"><span>Chunk ${c.chunkIndex} · ${c.validImage?'image header valid':'invalid image header'} · ${Number(c.byteLength).toLocaleString()} bytes</span><span class="mono">${esc(c.checksum.slice(0,16))}…</span></div>`).join('')}</div><div class="review-history">${(item.reviews||[]).map(r=>`<div class="history"><strong>${esc(r.decision)}</strong> by ${esc(r.reviewerId)} · ${esc(fmtDate(r.createdAt))}<br>${esc(r.note)}</div>`).join('')}</div>${item.alert?.status==='pending'?reviewForm(item):''}</article>`).join('');
+    } catch(error) { $('#quarantine-list').innerHTML=`<div class="card empty">Could not load quarantine queue: ${esc(error.message)}</div>`; }
+  }
+  async function loadExamOps(code) {
+    $('#load-results').disabled=false; window.opsExam=code;
+    const jobs=getJson(`${exam}/scoring/exams/${encodeURIComponent(code)}/recalculation-jobs`).catch(e=>({error:e.message}));
+    const notifications=getJson(`${exam}/notifications/exams/${encodeURIComponent(code)}/status`).catch(e=>({error:e.message}));
+    const review=getJson(`${exam}/scoring/exams/${encodeURIComponent(code)}/manual-review`).catch(e=>({error:e.message}));
+    const [j,n,m]=await Promise.all([jobs,notifications,review]); showJson('#score-status',j); showJson('#notify-status',n);
+    $('#manual-review').innerHTML=m.error?`<div class="empty">${esc(m.error)}</div>`:m.items?.length?`<table><thead><tr><th>Candidate</th><th>Reason</th><th>Status</th></tr></thead><tbody>${m.items.map(x=>`<tr><td>${esc(x.candidateId)}</td><td>${esc(x.item.reason)}</td><td>${esc(x.item.status)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No manual scoring reviews for this exam.</div>';
+  }
+  async function loadPublishedResults() {
+    if(!window.opsExam)return; try { const data=await getJson(`${exam}/results/${encodeURIComponent(window.opsExam)}?limit=100&offset=0`); $('#results-table').innerHTML=data.results?.length?`<table><thead><tr><th>Rank</th><th>Candidate</th><th>Score</th><th>Shift</th></tr></thead><tbody>${data.results.map(r=>`<tr><td>${r.rank}</td><td class="mono">${esc(r.candidateId)}</td><td>${(r.normalizedScoreBasisPoints/100).toFixed(2)}</td><td>${esc(r.shiftId)}</td></tr>`).join('')}</tbody></table>`:'<div class="empty">No published result rows found.</div>'; }catch(error){$('#results-table').innerHTML=`<div class="empty">${esc(error.message)}</div>`}
+  }
+  const titles={overview:'Operations overview',scans:'Scan quarantine review',lookup:'Candidate lookup', 'exam-ops':'Exam operations',scenarios:'Demo scenarios'};
+  document.querySelectorAll('.nav button').forEach(button=>button.addEventListener('click',()=>{document.querySelectorAll('.nav button').forEach(b=>b.classList.toggle('active',b===button));document.querySelectorAll('.page').forEach(p=>p.classList.toggle('active',p.id===`page-${button.dataset.page}`));$('#page-title').textContent=titles[button.dataset.page];$('#crumb').textContent=titles[button.dataset.page];}));
+  $('#refresh-all').addEventListener('click',async()=>{await Promise.all([refreshHealth(),refreshAllocation(),refreshQuarantine()]);toast('Dashboard refreshed')});
+  $('#refresh-allocation').addEventListener('click',refreshAllocation); $('#refresh-cards').addEventListener('click',refreshCards); $('#refresh-quarantine').addEventListener('click',refreshQuarantine);
+  $('#quarantine-list').addEventListener('submit',async event=>{const form=event.target.closest('[data-review-form]');if(!form)return;event.preventDefault();const data=Object.fromEntries(new FormData(form));data.idempotencyKey=crypto.randomUUID();try{await postJson(`${exam}/scans/batches/${encodeURIComponent(form.dataset.reviewForm)}/reviews`,data);toast('Review saved; alert acknowledged');await refreshQuarantine()}catch(error){toast(`Review failed: ${error.message}`)}});
+  $('#payment-form').addEventListener('submit',async event=>{event.preventDefault();const id=$('#application-id').value.trim();try{showJson('#payment-result',await getJson(`${candidate}/applications/${encodeURIComponent(id)}/payment`))}catch(error){showJson('#payment-result',{error:error.message})}});
+  $('#result-form').addEventListener('submit',async event=>{event.preventDefault();const code=$('#result-exam').value.trim(),id=$('#result-candidate').value.trim();try{showJson('#result-output',await getJson(`${exam}/results/${encodeURIComponent(code)}/candidates/${encodeURIComponent(id)}`))}catch(error){showJson('#result-output',{error:error.message})}});
+  $('#exam-ops-form').addEventListener('submit',event=>{event.preventDefault();loadExamOps($('#ops-exam').value.trim())}); $('#load-results').addEventListener('click',loadPublishedResults);
+  const commands=['pnpm scenario:allocation','pnpm scenario:admit-cards','pnpm scenario:center-cancellation','pnpm scenario:admit-card-photo-reissue','pnpm scenario:objection-refunds','pnpm scenario:scan-ingestion','pnpm scenario:scoring-revisions','pnpm scenario:scoring-recovery-results','pnpm scenario:notification-fallback','pnpm scenario:randomized-invariants','pnpm scenario:result-read-load'];
+  $('#scenario-commands').innerHTML=commands.map(command=>`<div class="card command"><code>${esc(command)}</code><button class="btn small" data-copy="${esc(command)}">Copy</button></div>`).join(''); $('#scenario-commands').addEventListener('click',async event=>{const button=event.target.closest('[data-copy]');if(!button)return;try{await navigator.clipboard.writeText(button.dataset.copy);toast('Command copied')}catch{toast(button.dataset.copy)}});
+  $('#metric-scans').textContent='—'; refreshHealth(); refreshAllocation(); refreshQuarantine();
+  setInterval(()=>{refreshHealth();refreshQuarantine()},30000);
+})();
+</script>
+</body>
+</html>

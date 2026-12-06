@@ -4,7 +4,7 @@
 
 This is a runnable local assessment prototype, not a production examination platform. It implements scenarios 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, and 13 with seeded runners and includes randomized allocation, scan-ingestion, and score-provenance invariants. Scenario 8 has a local operator review decision and audit trail for unreadable scans; scenario 16 has durable quarantine alerts and valid-batch isolation. Reviewer identity is not authenticated, and no OCR/OMR is implemented. Objection capture/refund and SMS/WhatsApp delivery are deterministic local simulations recorded transactionally; no external financial or messaging provider is connected. Remaining strong-level work is listed in [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md).
 
-There is no candidate authentication, role-based access control, web UI, department integration, production deployment, demo login, or walkthrough video. The local result read model is seeded at 80 rows and is not a substitute for the required scaled load test. Do not expose this stack to real candidates or the public. Demo identifiers and credentials are local-only.
+There is no candidate authentication, role-based access control, candidate-facing UI, department integration, production deployment, demo login, or walkthrough video. A local operator dashboard is served at `http://localhost:3002/`; it has no login and is for demo data only. The local result read model is seeded at 80 rows and is not a substitute for the required scaled load test. Do not expose this stack to real candidates or the public. Demo identifiers and credentials are local-only.
 
 ## Requirements derived from the brief
 

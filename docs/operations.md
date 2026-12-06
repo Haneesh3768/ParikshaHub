@@ -17,6 +17,7 @@ Run type checks and tests with `pnpm check`, `pnpm --filter @parikshahub/candida
 
 - Candidate API: port 3001; owns the candidate/payment database and signed gateway callbacks.
 - Examination API: port 3002; owns its database and allocation, admit-card, scan, and scoring routes.
+- Local operator dashboard: `http://localhost:3002/`; static page served by the examination API. It reads the local APIs and records scan review decisions. It has no login and is not for public exposure.
 - Integration API: port 3003; hosts the signed gateway simulator.
 - Candidate PostgreSQL: host port 5433. Examination PostgreSQL: host port 5434.
 - RabbitMQ management: port 15672. Redis: 6379. SeaweedFS S3: 8333.

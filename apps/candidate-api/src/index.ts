@@ -10,6 +10,14 @@ const port = Number(process.env.PORT ?? 3001);
 const migrationsFolder = fileURLToPath(new URL("../drizzle", import.meta.url));
 
 app.use(express.json({ limit: "32kb" }));
+app.use((request, response, next) => {
+  const origin = request.header("origin") ?? "";
+  if (/^http:\/\/(localhost|127\.0\.0\.1):3002$/.test(origin)) {
+    response.setHeader("Access-Control-Allow-Origin", origin);
+    response.setHeader("Vary", "Origin");
+  }
+  next();
+});
 app.get("/healthz", (_request, response) => {
   response.status(200).json({ status: "ok", service: "candidate-api" });
 });
