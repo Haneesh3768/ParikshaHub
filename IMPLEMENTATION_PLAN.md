@@ -34,6 +34,8 @@ Acceptance: kill a worker during bulk generation and restart; all eligible candi
 Batch/chunk manifests, checksums, resumable upload, duplicate detection, immutable sheet objects, corrupt-image quarantine.
 Acceptance: interrupted upload resumes and duplicate batch changes state no more than once.
 
+**Status:** Complete; the seeded scan scenario passes with resumable chunks, checksum and duplicate checks, one-time manifest completion, and corrupt-image quarantine.
+
 ## Phase 6 — Versioned scoring and answer-key revisions (scenario 10)
 Versioned keys and normalisation; score provenance; replayable re-scoring; audit reasons; manual review queue.
 Acceptance: revised answers and a dropped question produce a new reproducible score revision with traceable inputs.

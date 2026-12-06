@@ -1,8 +1,10 @@
+import { createHash } from "node:crypto";
 import express from "express";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { db, pool } from "./db/client.js";
-import { allocationRuns, admitCardJobs, admitCards, seatAllocations } from "./db/schema.js";
+import { allocationRuns, admitCardJobs, admitCards, scanBatches, scanChunks, seatAllocations } from "./db/schema.js";
 import { allocateSeats, type AllocationInput } from "./allocation/allocation-domain.js";
+import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 
 const app = express(); app.use(express.json({ limit: "2mb" }));
 const port = Number(process.env.PORT ?? 3002);
@@ -59,4 +61,53 @@ app.get("/admit-cards/verify", async (req, res) => {
   const [card] = await db.select({ candidateId: admitCards.candidateId, runId: admitCards.runId, version: admitCards.version, active: admitCards.active }).from(admitCards).where(eq(admitCards.qrToken, token)).limit(1);
   if (!card || !card.active) return res.status(404).json({ valid: false });
   res.json({ valid: true, candidateId: card.candidateId, runId: card.runId, version: card.version });
-});app.listen(port, "0.0.0.0", () => console.log(`examination-api listening on port ${port}`));
+});
+const scanS3 = new S3Client({ region: "us-east-1", endpoint: process.env.S3_ENDPOINT ?? "http://localhost:8333", forcePathStyle: true, credentials: { accessKeyId: process.env.S3_ACCESS_KEY_ID ?? "admin", secretAccessKey: process.env.S3_SECRET_ACCESS_KEY ?? "admin" } });
+const scanBucket = process.env.S3_BUCKET ?? "parikshahub-documents";
+const isValidImage = (bytes: Buffer, contentType: string) => contentType === "image/jpeg" ? bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff : contentType === "image/png" ? bytes.length >= 8 && bytes.subarray(0, 8).equals(Buffer.from([137,80,78,71,13,10,26,10])) : false;
+app.post("/scans/batches", async (req, res) => {
+  const { idempotencyKey, runId, totalChunks } = req.body ?? {};
+  if (typeof idempotencyKey !== "string" || !idempotencyKey.trim() || typeof runId !== "string" || !Number.isInteger(totalChunks) || totalChunks < 1 || totalChunks > 10000) return res.status(400).json({ error: "idempotencyKey_runId_and_valid_totalChunks_required" });
+  const [run] = await db.select().from(allocationRuns).where(eq(allocationRuns.id, runId)).limit(1); if (!run || run.status !== "complete") return res.status(404).json({ error: "completed_allocation_run_not_found" });
+  try {
+    const [batch] = await db.insert(scanBatches).values({ idempotencyKey, runId, totalChunks, status: "receiving" }).onConflictDoNothing().returning();
+    if (batch) return res.status(201).json({ batch, reused: false });
+    const [existing] = await db.select().from(scanBatches).where(eq(scanBatches.idempotencyKey, idempotencyKey)).limit(1);
+    if (!existing) throw new Error("idempotent scan batch not found");
+    if (existing.runId !== runId || existing.totalChunks !== totalChunks) return res.status(409).json({ error: "idempotency_key_payload_mismatch" });
+    res.status(200).json({ batch: existing, reused: true });
+  } catch (error) { res.status(400).json({ error: error instanceof Error ? error.message : "scan_batch_create_failed" }); }
+});
+app.get("/scans/batches/:batchId", async (req, res) => {
+  const [batch] = await db.select().from(scanBatches).where(eq(scanBatches.id, req.params.batchId)).limit(1); if (!batch) return res.status(404).json({ error: "scan_batch_not_found" });
+  const chunks = await db.select().from(scanChunks).where(eq(scanChunks.batchId, batch.id)).orderBy(asc(scanChunks.chunkIndex)); res.json({ batch, chunks });
+});
+app.put("/scans/batches/:batchId/chunks/:chunkIndex", express.raw({ type: "application/octet-stream", limit: "10mb" }), async (req, res) => {
+  const batchId = req.params.batchId; const chunkIndex = Number(req.params.chunkIndex); const contentType = String(req.header("x-image-content-type") ?? "");
+  if (!Number.isInteger(chunkIndex) || chunkIndex < 0 || !(req.body instanceof Buffer) || req.body.length === 0) return res.status(400).json({ error: "valid_chunk_index_and_binary_body_required" });
+  const bytes = req.body as Buffer; const checksum = createHash("sha256").update(bytes).digest("hex"); const providedChecksum = String(req.header("x-chunk-sha256") ?? "");
+  if (providedChecksum && providedChecksum !== checksum) return res.status(422).json({ error: "chunk_checksum_mismatch", checksum });
+  const [batch] = await db.select().from(scanBatches).where(eq(scanBatches.id, batchId)).limit(1); if (!batch) return res.status(404).json({ error: "scan_batch_not_found" });
+  if (chunkIndex >= batch.totalChunks) return res.status(400).json({ error: "chunk_index_out_of_range" });
+  const [existing] = await db.select().from(scanChunks).where(and(eq(scanChunks.batchId, batch.id), eq(scanChunks.chunkIndex, chunkIndex))).limit(1);
+  if (existing) return existing.checksum === checksum ? res.status(200).json({ chunk: existing, replayed: true, batchStatus: batch.status }) : res.status(409).json({ error: "chunk_already_uploaded_with_different_checksum" });
+  if (batch.status !== "receiving") return res.status(409).json({ error: "batch_is_not_receiving", status: batch.status });
+  const valid = isValidImage(bytes, contentType); const objectKey = `${valid ? "scan-batches" : "scan-quarantine"}/${batch.id}/chunk-${chunkIndex}-${checksum}`;
+  await scanS3.send(new PutObjectCommand({ Bucket: scanBucket, Key: objectKey, Body: bytes, ContentType: contentType || "application/octet-stream" }));
+  const [chunk] = await db.insert(scanChunks).values({ batchId: batch.id, chunkIndex, checksum, objectKey, contentType: contentType || "application/octet-stream", byteLength: bytes.length, validImage: valid }).onConflictDoNothing().returning();
+  if (!valid) { await db.update(scanBatches).set({ status: "quarantined", quarantineReason: "unsupported_or_corrupt_image_header" }).where(eq(scanBatches.id, batch.id)); return res.status(422).json({ error: "corrupt_image_quarantined", chunkId: chunk?.id ?? null }); }
+  if (!chunk) { const [stored] = await db.select().from(scanChunks).where(and(eq(scanChunks.batchId, batch.id), eq(scanChunks.chunkIndex, chunkIndex))).limit(1); if (stored?.checksum !== checksum) return res.status(409).json({ error: "chunk_already_uploaded_with_different_checksum" }); return res.status(200).json({ chunk: stored, replayed: true, batchStatus: batch.status }); }
+  res.status(201).json({ chunk, replayed: false, batchStatus: batch.status });
+});
+app.post("/scans/batches/:batchId/complete", async (req, res) => {
+  const [batch] = await db.select().from(scanBatches).where(eq(scanBatches.id, req.params.batchId)).limit(1); if (!batch) return res.status(404).json({ error: "scan_batch_not_found" });
+  if (batch.status === "complete") return res.json({ batchId: batch.id, status: "complete", manifestChecksum: batch.manifestChecksum, replayed: true });
+  if (batch.status !== "receiving") return res.status(409).json({ error: "batch_is_not_receiving", status: batch.status });
+  const chunks = await db.select().from(scanChunks).where(eq(scanChunks.batchId, batch.id)).orderBy(asc(scanChunks.chunkIndex));
+  if (chunks.length !== batch.totalChunks || chunks.some((chunk, index) => chunk.chunkIndex !== index || !chunk.validImage)) return res.status(409).json({ error: "incomplete_or_invalid_chunk_manifest", expected: batch.totalChunks, received: chunks.length });
+  const manifestChecksum = createHash("sha256").update(chunks.map((chunk) => `${chunk.chunkIndex}:${chunk.checksum}`).join("\n")).digest("hex");
+  const [updated] = await db.update(scanBatches).set({ status: "complete", manifestChecksum, completedAt: new Date() }).where(and(eq(scanBatches.id, batch.id), eq(scanBatches.status, "receiving"))).returning();
+  if (!updated) return res.status(409).json({ error: "batch_state_changed" });
+  res.json({ batchId: batch.id, status: updated.status, manifestChecksum, replayed: false });
+});
+app.listen(port, "0.0.0.0", () => console.log(`examination-api listening on port ${port}`));

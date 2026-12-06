@@ -44,3 +44,11 @@ Run after an allocation run exists and the local Compose stack is up:
     pnpm scenario:admit-cards
 
 The scenario enqueues one durable job per allocated candidate, waits for worker 1 to claim a job, forcibly stops it while generation is delayed, restarts it, and waits for the expired lease to be recovered. It checks that every candidate has one active versioned PDF card, duplicate enqueue creates no additional jobs, and the card QR token verifies. The two workers can be started with the rest of the stack using `docker compose up --build -d`.
+
+## Resumable scan-ingestion scenario
+
+Run after the Compose stack is up and an allocation run exists:
+
+    pnpm scenario:scan-ingestion
+
+The runner creates a three-chunk batch, uploads one chunk, inspects its durable partial state, and resumes the remaining chunks. It checks idempotent batch creation, same-checksum replay, conflicting duplicate rejection, one-time manifest completion, and quarantine of corrupt image data. Chunk bodies are SHA-256 checked and saved to the S3-compatible object store.
