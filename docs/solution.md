@@ -65,12 +65,12 @@ Compose runs three API processes, PostgreSQL databases owned by candidate and ex
 | 9. Objection payments/refunds | Pass at 12,000 objections; 4,000 upheld seeded outcomes created exactly 4,000 refunds | `pnpm scenario:objection-refunds` |
 | 10. Corrected answer key and dropped question | Pass, small seeded sample | `pnpm scenario:scoring-revisions` |
 | 11. Scoring worker crash during bulk re-score | Pass, 80 seeded submissions; one lease recovered and one revision per submission | `pnpm scenario:scoring-recovery-results` |
-| 12. Timed result publication and read-model load | Pass, 80 seeded rows; results hidden until announced time and available with scoring workers stopped. Scaled load test remains outstanding. | `pnpm scenario:scoring-recovery-results` |
+| 12. Timed result publication and read-model load | Pass, 80 seeded rows; results hidden until announced time and available with scoring workers stopped. A separate local smoke run measured 5,000 lookups at 876/s, p95 175 ms, zero failures; sustained assessment-scale load is unproven. | `pnpm scenario:scoring-recovery-results`, `pnpm scenario:result-read-load` |
 | 13. SMS/WhatsApp delivery fallback | Pass, 240 seeded candidates; missing SMS receipts fell back once and every candidate received a message. Target volume remains unproven. | `pnpm scenario:notification-fallback` |
 | Randomized allocation/scan/scoring invariants | Pass, fixed seed; 12 allocation snapshots and 29 verified chunks linked to 29 idempotent score revisions with source checksums/object keys. Small local run only. | `pnpm scenario:randomized-invariants` |
 | 16. Corrupt image quarantine | Pass locally: durable operator alert, acknowledged review audit, corrupt sheet remains quarantined, and valid batch scores independently; no external alert delivery | `pnpm scenario:scan-ingestion` |
 
-The acceptance runners use tiny fixtures. They do not prove behavior at 900,000 to 2,000,000 records.
+The acceptance runners use tiny fixtures. The 5,000-request read smoke is a single local run, not a sustained or multi-instance benchmark. They do not prove behavior at 900,000 to 2,000,000 records.
 
 ## Conflicts, open questions, and limitations
 

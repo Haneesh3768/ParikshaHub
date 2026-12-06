@@ -79,6 +79,14 @@ This runner publishes a 240-candidate result, lets two workers share the 100-per
 
 The assessment's 900,000 notifications in 30 minutes equals 500 sends per second, above the stated SMS provider's 100-per-second limit. The prototype back-pressures safely and does not claim that larger target is met.
 
+## Result read-model capacity smoke test
+
+Run a bounded local lookup test that creates its own 80-candidate result fixture, publishes it, and measures concurrent candidate-result reads:
+
+    pnpm scenario:result-read-load
+
+Set `LOOKUP_REQUESTS`, `LOOKUP_CONCURRENCY`, and `LOAD_SEED_CANDIDATES` to change the fixture and request load. The verified default run completed 5,000 lookups with zero failures at 876 lookups/second and 175 ms p95 on this local stack. This is a single-container smoke result, not a production or 2-million-lookup capacity guarantee.
+
 ## Resumable scan-ingestion scenario
 
 Run after the Compose stack is up and an allocation run exists:
