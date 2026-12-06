@@ -78,6 +78,13 @@
       "when": 1796553421138,
       "tag": "0010_natural_king_bedlam",
       "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1796554964285,
+      "tag": "0011_keen_zodiak",
+      "breakpoints": true
     }
   ]
 }

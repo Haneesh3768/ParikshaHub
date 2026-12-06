@@ -2,7 +2,7 @@
 
 ## Scope and status
 
-This is a runnable local assessment prototype, not a production examination platform. It implements scenarios 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, and 13 with seeded runners. Scenario 16 is covered for corrupt scan quarantine and isolation, but operator notification is pending. Objection capture/refund and SMS/WhatsApp delivery are deterministic local simulations recorded transactionally; no external financial or messaging provider is connected. Remaining strong-level work is listed in [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md).
+This is a runnable local assessment prototype, not a production examination platform. It implements scenarios 1, 2, 3, 4, 5, 7, 9, 10, 11, 12, and 13 with seeded runners and now includes randomized allocation, scan-ingestion, and score-provenance invariants. Scenario 16 is covered for corrupt scan quarantine and isolation, but operator notification is pending. Objection capture/refund and SMS/WhatsApp delivery are deterministic local simulations recorded transactionally; no external financial or messaging provider is connected. Remaining strong-level work is listed in [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md).
 
 There is no candidate authentication, role-based access control, web UI, department integration, production deployment, demo login, or walkthrough video. The local result read model is seeded at 80 rows and is not a substitute for the required scaled load test. Do not expose this stack to real candidates or the public. Demo identifiers and credentials are local-only.
 
@@ -67,6 +67,7 @@ Compose runs three API processes, PostgreSQL databases owned by candidate and ex
 | 11. Scoring worker crash during bulk re-score | Pass, 80 seeded submissions; one lease recovered and one revision per submission | `pnpm scenario:scoring-recovery-results` |
 | 12. Timed result publication and read-model load | Pass, 80 seeded rows; results hidden until announced time and available with scoring workers stopped. Scaled load test remains outstanding. | `pnpm scenario:scoring-recovery-results` |
 | 13. SMS/WhatsApp delivery fallback | Pass, 240 seeded candidates; missing SMS receipts fell back once and every candidate received a message. Target volume remains unproven. | `pnpm scenario:notification-fallback` |
+| Randomized allocation/scan/scoring invariants | Pass, fixed seed; 12 allocation snapshots and 29 verified chunks linked to 29 idempotent score revisions with source checksums/object keys. Small local run only. | `pnpm scenario:randomized-invariants` |
 | 16. Corrupt image quarantine | Partial: quarantine queue and independent valid-batch completion pass | `pnpm scenario:scan-ingestion` |
 
 The acceptance runners use tiny fixtures. They do not prove behavior at 900,000 to 2,000,000 records.

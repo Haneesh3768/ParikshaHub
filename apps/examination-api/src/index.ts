@@ -219,14 +219,20 @@ app.post("/scoring/exams/:examCode/answer-keys", async (req, res) => {
   res.status(201).json({ answerKey: created, keyHash: sha256(JSON.stringify(Object.fromEntries(Object.entries(key as Record<string, unknown>).sort(([a],[b])=>a.localeCompare(b)))) ) });
 });
 app.post("/scoring/exams/:examCode/submissions", async (req, res) => {
-  const examCode = req.params.examCode; const { candidateId, answers, shiftId = "shift-unknown", dateOfBirth = null } = req.body ?? {};
+  const examCode = req.params.examCode; const { candidateId, answers, shiftId = "shift-unknown", dateOfBirth = null, sourceChunkId = null } = req.body ?? {};
   if (typeof candidateId !== "string" || !candidateId.trim() || !answers || typeof answers !== "object" || Array.isArray(answers)) return res.status(400).json({ error: "candidateId_and_answers_required" });
-  if (typeof shiftId !== "string" || !shiftId.trim() || (dateOfBirth !== null && (typeof dateOfBirth !== "string" || Number.isNaN(Date.parse(dateOfBirth))))) return res.status(400).json({ error: "valid_shift_and_date_of_birth_required" });
+  if (typeof shiftId !== "string" || !shiftId.trim() || (dateOfBirth !== null && (typeof dateOfBirth !== "string" || Number.isNaN(Date.parse(dateOfBirth)))) || (sourceChunkId !== null && (typeof sourceChunkId !== "string" || !/^[0-9a-f-]{36}$/i.test(sourceChunkId)))) return res.status(400).json({ error: "valid_shift_date_of_birth_and_optional_source_chunk_required" });
+  if (sourceChunkId) {
+    const [chunk] = await db.select().from(scanChunks).where(eq(scanChunks.id, sourceChunkId)).limit(1);
+    if (!chunk?.verifiedAt) return res.status(409).json({ error: "answer_sheet_chunk_not_verified" });
+    const [batch] = await db.select().from(scanBatches).where(eq(scanBatches.id, chunk.batchId)).limit(1);
+    if (batch?.status !== "complete") return res.status(409).json({ error: "answer_sheet_batch_not_complete" });
+  }
   const answerSnapshot = Object.fromEntries(Object.entries(answers as Record<string, unknown>).sort(([a],[b])=>a.localeCompare(b)));
-  const submissionHash = sha256(JSON.stringify(answerSnapshot));
+  const submissionHash = sha256(JSON.stringify({ answers: answerSnapshot, shiftId, dateOfBirth, sourceChunkId }));
   const [existing] = await db.select().from(candidateSubmissions).where(and(eq(candidateSubmissions.examCode, examCode), eq(candidateSubmissions.candidateId, candidateId))).limit(1);
   if (existing) return existing.submissionHash === submissionHash ? res.status(200).json({ submission: existing, reused: true }) : res.status(409).json({ error: "submission_is_immutable" });
-  const [submission] = await db.insert(candidateSubmissions).values({ examCode, candidateId, shiftId, dateOfBirth, answers: answers as SubmissionAnswers, submissionHash }).onConflictDoNothing().returning();
+  const [submission] = await db.insert(candidateSubmissions).values({ examCode, candidateId, shiftId, dateOfBirth, sourceChunkId, answers: answers as SubmissionAnswers, submissionHash }).onConflictDoNothing().returning();
   if (submission) return res.status(201).json({ submission, reused: false });
   const [raced] = await db.select().from(candidateSubmissions).where(and(eq(candidateSubmissions.examCode, examCode), eq(candidateSubmissions.candidateId, candidateId))).limit(1);
   return raced?.submissionHash === submissionHash ? res.status(200).json({ submission: raced, reused: true }) : res.status(409).json({ error: "submission_is_immutable" });
@@ -235,9 +241,10 @@ app.post("/scoring/submissions/:submissionId/recalculate", async (req, res) => {
   const [submission] = await db.select().from(candidateSubmissions).where(eq(candidateSubmissions.id, req.params.submissionId)).limit(1); if (!submission) return res.status(404).json({ error: "submission_not_found" });
   const [keyVersion] = req.body?.answerKeyVersionId ? await db.select().from(answerKeyVersions).where(and(eq(answerKeyVersions.id, String(req.body.answerKeyVersionId)), eq(answerKeyVersions.examCode, submission.examCode))).limit(1) : await db.select().from(answerKeyVersions).where(and(eq(answerKeyVersions.examCode, submission.examCode), eq(answerKeyVersions.isCurrent, true))).limit(1);
   if (!keyVersion) return res.status(409).json({ error: "answer_key_version_not_found" });
+  const [sourceChunk] = submission.sourceChunkId ? await db.select().from(scanChunks).where(eq(scanChunks.id, submission.sourceChunkId)).limit(1) : [undefined];
   const score = scoreSubmission({ answers: submission.answers, answerKey: keyVersion.key, normalizationVersion: keyVersion.normalizationVersion, scorerVersion: keyVersion.scorerVersion, changeReason: keyVersion.changeReason });
   const result = await db.transaction(async (tx) => {
-    const [inserted] = await tx.insert(scoreRevisions).values({ submissionId: submission.id, answerKeyVersionId: keyVersion.id, scorerVersion: keyVersion.scorerVersion, rawScore: score.rawScore, maxScore: score.maxScore, percentageBasisPoints: Math.round(score.percentage * 100), provenance: { ...score.provenance, droppedQuestions: score.droppedQuestions, createdFromSubmissionId: submission.id, answerKeyVersion: keyVersion.version } }).onConflictDoNothing().returning();
+    const [inserted] = await tx.insert(scoreRevisions).values({ submissionId: submission.id, answerKeyVersionId: keyVersion.id, scorerVersion: keyVersion.scorerVersion, rawScore: score.rawScore, maxScore: score.maxScore, percentageBasisPoints: Math.round(score.percentage * 100), provenance: { ...score.provenance, droppedQuestions: score.droppedQuestions, createdFromSubmissionId: submission.id, answerKeyVersion: keyVersion.version, ...(sourceChunk ? { sourceChunkId: sourceChunk.id, sourceChunkChecksum: sourceChunk.checksum, sourceImageObjectKey: sourceChunk.objectKey } : {}) } }).onConflictDoNothing().returning();
     const [revision] = inserted ? [inserted] : await tx.select().from(scoreRevisions).where(and(eq(scoreRevisions.submissionId, submission.id), eq(scoreRevisions.answerKeyVersionId, keyVersion.id), eq(scoreRevisions.scorerVersion, keyVersion.scorerVersion))).limit(1);
     if (inserted && score.reviewReasons.length) await tx.insert(manualReviewItems).values(score.reviewReasons.map((reason) => ({ scoreRevisionId: revision.id, reason, status: "open" }))).onConflictDoNothing();
     return { revision, reused: !inserted };

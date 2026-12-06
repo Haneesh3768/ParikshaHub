@@ -8,7 +8,7 @@ process.on("SIGTERM", () => { stopping = true; });
 process.on("SIGINT", () => { stopping = true; });
 
 type ScoreJob = {
-  id: string; submission_id: string; answer_key_version_id: string; exam_code: string; candidate_id: string; shift_id: string; date_of_birth: string | null;
+  id: string; submission_id: string; answer_key_version_id: string; exam_code: string; candidate_id: string; shift_id: string; date_of_birth: string | null; source_chunk_id: string | null; source_chunk_checksum: string | null; source_image_object_key: string | null;
   answers: SubmissionAnswers; submission_hash: string; key: AnswerKey; key_version: number; normalization_version: string; scorer_version: string; change_reason: string;
 };
 
@@ -16,7 +16,7 @@ async function claimJob(): Promise<ScoreJob | undefined> {
   const client = await pool.connect();
   try {
     await client.query("begin");
-    const selected = await client.query(`select j.id, j.submission_id, j.answer_key_version_id, s.exam_code, s.candidate_id, s.shift_id, s.date_of_birth, s.answers, s.submission_hash, k.answer_key as key, k.version as key_version, k.normalization_version, k.scorer_version, k.change_reason from score_jobs j join candidate_submissions s on s.id=j.submission_id join answer_key_versions k on k.id=j.answer_key_version_id where j.status='pending' or (j.status='processing' and j.lease_until < now()) order by j.created_at, j.id for update of j skip locked limit 1`);
+    const selected = await client.query(`select j.id, j.submission_id, j.answer_key_version_id, s.exam_code, s.candidate_id, s.shift_id, s.date_of_birth, s.source_chunk_id, c.checksum as source_chunk_checksum, c.object_key as source_image_object_key, s.answers, s.submission_hash, k.answer_key as key, k.version as key_version, k.normalization_version, k.scorer_version, k.change_reason from score_jobs j join candidate_submissions s on s.id=j.submission_id left join scan_chunks c on c.id=s.source_chunk_id join answer_key_versions k on k.id=j.answer_key_version_id where j.status='pending' or (j.status='processing' and j.lease_until < now()) order by j.created_at, j.id for update of j skip locked limit 1`);
     if (!selected.rowCount) { await client.query("commit"); return undefined; }
     const job = selected.rows[0] as ScoreJob;
     await client.query("update score_jobs set status='processing', attempts=attempts+1, lease_until=now()+interval '15 seconds', updated_at=now() where id=$1", [job.id]);
@@ -32,7 +32,7 @@ async function processJob(job: ScoreJob) {
   const client = await pool.connect();
   try {
     await client.query("begin");
-    const inserted = await client.query(`insert into score_revisions (submission_id,answer_key_version_id,scorer_version,raw_score,max_score,percentage_basis_points,provenance) values ($1,$2,$3,$4,$5,$6,$7) on conflict (submission_id,answer_key_version_id,scorer_version) do nothing returning id`, [job.submission_id, job.answer_key_version_id, job.scorer_version, score.rawScore, score.maxScore, Math.round(score.percentage * 100), { ...score.provenance, droppedQuestions: score.droppedQuestions, createdFromSubmissionId: job.submission_id, answerKeyVersion: job.key_version }]);
+    const inserted = await client.query(`insert into score_revisions (submission_id,answer_key_version_id,scorer_version,raw_score,max_score,percentage_basis_points,provenance) values ($1,$2,$3,$4,$5,$6,$7) on conflict (submission_id,answer_key_version_id,scorer_version) do nothing returning id`, [job.submission_id, job.answer_key_version_id, job.scorer_version, score.rawScore, score.maxScore, Math.round(score.percentage * 100), { ...score.provenance, droppedQuestions: score.droppedQuestions, createdFromSubmissionId: job.submission_id, answerKeyVersion: job.key_version, ...(job.source_chunk_id ? { sourceChunkId: job.source_chunk_id, sourceChunkChecksum: job.source_chunk_checksum, sourceImageObjectKey: job.source_image_object_key } : {}) }]);
     let revisionId = inserted.rows[0]?.id as string | undefined;
     if (!revisionId) {
       const existing = await client.query("select id from score_revisions where submission_id=$1 and answer_key_version_id=$2 and scorer_version=$3", [job.submission_id, job.answer_key_version_id, job.scorer_version]);

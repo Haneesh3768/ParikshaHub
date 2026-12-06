@@ -1,0 +1,2 @@
+ALTER TABLE "candidate_submissions" ADD COLUMN "source_chunk_id" uuid;--> statement-breakpoint
+ALTER TABLE "candidate_submissions" ADD CONSTRAINT "candidate_submissions_source_chunk_id_scan_chunks_id_fk" FOREIGN KEY ("source_chunk_id") REFERENCES "public"."scan_chunks"("id") ON DELETE no action ON UPDATE no action;

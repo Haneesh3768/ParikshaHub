@@ -87,6 +87,14 @@ Run after the Compose stack is up and an allocation run exists:
 
 The runner creates a three-chunk batch, uploads one chunk, inspects its durable partial state, and resumes the remaining chunks. It checks idempotent batch creation, same-checksum replay, conflicting duplicate rejection, one-time manifest completion, and quarantine of corrupt image data. Chunk bodies are SHA-256 checked and saved to the S3-compatible object store.
 
+## Randomized strong-level invariants
+
+Run the seeded randomized suite after the Compose stack is up:
+
+    pnpm scenario:randomized-invariants
+
+The default seed is `20261206`; set `SCENARIO_SEED` to explore another reproducible input sequence. The runner checks 12 allocation snapshots and randomized scan batches, including capacity/accessibility and preference invariants, chunk retry/conflict handling, manifest replay, immutable scan-object provenance on score revisions, and score idempotency. The latest verified run covered 29 scan chunks and score revisions. Each execution uses a unique data namespace so it can be rerun without cleanup. These local randomized fixtures do not prove production-scale throughput.
+
 ## Versioned scoring scenario
 
 Run after the Compose stack is up:
