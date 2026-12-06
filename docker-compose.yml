@@ -1,0 +1,125 @@
+name: parikshahub
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: pariksha
+      POSTGRES_PASSWORD: local-only-change-me
+      POSTGRES_DB: parikshahub
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U pariksha -d parikshahub"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    environment:
+      RABBITMQ_DEFAULT_USER: pariksha
+      RABBITMQ_DEFAULT_PASS: local-only-change-me
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  object-store:
+    image: chrislusf/seaweedfs:latest
+    command: ["server", "-s3", "-filer", "-volume.max=0", "-s3.port=8333", "-ip.bind=0.0.0.0"]
+    ports:
+      - "8333:8333"
+      - "9333:9333"
+      - "8888:8888"
+    volumes:
+      - object_store_data:/data
+
+  candidate-api:
+    build: .
+    command: ["pnpm", "--filter", "@parikshahub/candidate-api", "dev"]
+    environment:
+      PORT: "3001"
+      DATABASE_URL: postgresql://pariksha:local-only-change-me@postgres:5432/parikshahub
+      AMQP_URL: amqp://pariksha:local-only-change-me@rabbitmq:5672
+      REDIS_URL: redis://redis:6379
+      S3_ENDPOINT: http://object-store:8333
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      object-store: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  examination-api:
+    build: .
+    command: ["pnpm", "--filter", "@parikshahub/examination-api", "dev"]
+    environment:
+      PORT: "3002"
+      DATABASE_URL: postgresql://pariksha:local-only-change-me@postgres:5432/parikshahub
+      AMQP_URL: amqp://pariksha:local-only-change-me@rabbitmq:5672
+      REDIS_URL: redis://redis:6379
+      S3_ENDPOINT: http://object-store:8333
+    ports:
+      - "3002:3002"
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      object-store: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  integration-api:
+    build: .
+    command: ["pnpm", "--filter", "@parikshahub/integration-api", "dev"]
+    environment:
+      PORT: "3003"
+      DATABASE_URL: postgresql://pariksha:local-only-change-me@postgres:5432/parikshahub
+      AMQP_URL: amqp://pariksha:local-only-change-me@rabbitmq:5672
+      REDIS_URL: redis://redis:6379
+      S3_ENDPOINT: http://object-store:8333
+    ports:
+      - "3003:3003"
+    depends_on:
+      postgres: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      redis: { condition: service_healthy }
+      object-store: { condition: service_started }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3003/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  postgres_data:
+  redis_data:
+  object_store_data:
