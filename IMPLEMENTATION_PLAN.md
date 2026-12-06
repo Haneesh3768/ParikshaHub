@@ -28,6 +28,8 @@ Acceptance: capacity and accessibility invariants hold; rerunning the same snaps
 Background generation, durable/retryable jobs, status read model, card versions, QR validity check, object storage.
 Acceptance: kill a worker during bulk generation and restart; all eligible candidates have exactly one active card, with no gaps or duplicates.
 
+**Status:** Complete; two durable workers generate versioned PDFs in S3-compatible storage. The worker interruption/restart scenario passes with one active card per assigned candidate, idempotent enqueue, and valid QR checks.
+
 ## Phase 5 — Scan ingestion (scenario 7)
 Batch/chunk manifests, checksums, resumable upload, duplicate detection, immutable sheet objects, corrupt-image quarantine.
 Acceptance: interrupted upload resumes and duplicate batch changes state no more than once.

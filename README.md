@@ -36,3 +36,11 @@ Run after the local stack is up:
     pnpm scenario:allocation
 
 The seeded scenario posts an allocation snapshot twice in different applicant order, verifies both requests return the same run and hash, checks the persisted current assignments, and confirms an inaccessible seat request is rejected with HTTP 409. Allocation uses preference rank first, then accessibility needs, application time, and candidate ID, while respecting disjoint general, ground-floor, scribe, and dual-access seat pools.
+
+## Admit-card worker recovery scenario
+
+Run after an allocation run exists and the local Compose stack is up:
+
+    pnpm scenario:admit-cards
+
+The scenario enqueues one durable job per allocated candidate, waits for worker 1 to claim a job, forcibly stops it while generation is delayed, restarts it, and waits for the expired lease to be recovered. It checks that every candidate has one active versioned PDF card, duplicate enqueue creates no additional jobs, and the card QR token verifies. The two workers can be started with the rest of the stack using `docker compose up --build -d`.

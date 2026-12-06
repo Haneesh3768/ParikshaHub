@@ -1,4 +1,4 @@
-{
+﻿{
     "name":  "parikshahub",
     "private":  true,
     "packageManager":  "pnpm@12.26.0",
@@ -6,6 +6,7 @@
                     "dev":  "pnpm --parallel --filter \"./apps/*\" dev",
                     "check":  "pnpm --recursive check",
                     "scenario:payment-duplicate":  "node scripts/scenarios/payment-duplicate.mjs",
-                    "scenario:allocation":  "node scripts/scenarios/allocation.mjs"
+                    "scenario:allocation":  "node scripts/scenarios/allocation.mjs",
+                    "scenario:admit-cards":  "node scripts/scenarios/admit-cards.mjs"
                 }
 }
