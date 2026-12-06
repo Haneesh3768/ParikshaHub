@@ -5,6 +5,7 @@
     "scripts":  {
                     "dev":  "pnpm --parallel --filter \"./apps/*\" dev",
                     "check":  "pnpm --recursive check",
-                    "scenario:payment-duplicate":  "node scripts/scenarios/payment-duplicate.mjs"
+                    "scenario:payment-duplicate":  "node scripts/scenarios/payment-duplicate.mjs",
+                    "scenario:allocation":  "node scripts/scenarios/allocation.mjs"
                 }
 }

@@ -1,0 +1,14 @@
+﻿import { pgTable, uuid, text, integer, boolean, timestamp, jsonb, uniqueIndex } from "drizzle-orm/pg-core";
+
+export const examApplicants = pgTable("exam_applicants", {
+  id: uuid("id").defaultRandom().primaryKey(), candidateId: text("candidate_id").notNull().unique(), applicationTime: timestamp("application_time", { withTimezone: true }).notNull(), preferences: jsonb("preferences").$type<string[]>().notNull(), shiftId: text("shift_id").notNull(), needsGroundFloor: boolean("needs_ground_floor").notNull().default(false), requiresScribe: boolean("requires_scribe").notNull().default(false),
+});
+export const centerShiftCapacities = pgTable("center_shift_capacities", {
+  id: uuid("id").defaultRandom().primaryKey(), centerId: text("center_id").notNull(), shiftId: text("shift_id").notNull(), general: integer("general").notNull(), groundOnly: integer("ground_only").notNull(), scribeOnly: integer("scribe_only").notNull(), dual: integer("dual").notNull(),
+}, (t) => [uniqueIndex("center_shift_unique").on(t.centerId, t.shiftId)]);
+export const allocationRuns = pgTable("allocation_runs", {
+  id: uuid("id").defaultRandom().primaryKey(), examDate: text("exam_date").notNull(), inputHash: text("input_hash").notNull().unique(), inputSnapshot: jsonb("input_snapshot").notNull(), status: text("status").notNull(), isCurrent: boolean("is_current").notNull().default(false), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+export const seatAllocations = pgTable("seat_allocations", {
+  id: uuid("id").defaultRandom().primaryKey(), runId: uuid("run_id").notNull().references(() => allocationRuns.id), candidateId: text("candidate_id").notNull(), centerId: text("center_id").notNull(), shiftId: text("shift_id").notNull(), preferenceRank: integer("preference_rank").notNull(), seatClass: text("seat_class").notNull(),
+}, (t) => [uniqueIndex("run_candidate_unique").on(t.runId, t.candidateId)]);

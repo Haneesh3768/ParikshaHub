@@ -28,3 +28,11 @@ Run against the local Compose stack:
     pnpm scenario:payment-duplicate -- --seed demo-1
 
 The seed makes the scenario repeatable. It simulates a gateway timeout, then delivers a callback with a one-hour-old event timestamp twice. The runner checks one intent, one processed callback, a paid result, and one payment-paid outbox event, and an audited status-query disagreement.
+
+## Deterministic allocation scenario
+
+Run after the local stack is up:
+
+    pnpm scenario:allocation
+
+The seeded scenario posts an allocation snapshot twice in different applicant order, verifies both requests return the same run and hash, checks the persisted current assignments, and confirms an inaccessible seat request is rejected with HTTP 409. Allocation uses preference rank first, then accessibility needs, application time, and candidate ID, while respecting disjoint general, ground-floor, scribe, and dual-access seat pools.

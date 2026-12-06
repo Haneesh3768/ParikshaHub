@@ -22,6 +22,8 @@ Acceptance: timeout followed by concurrent duplicate callbacks with a one-hour-o
 Frozen input snapshot, preference/time/application-ID ordering, capacity and accessibility constraints, recorded run/version.
 Acceptance: capacity and accessibility invariants hold; rerunning the same snapshot produces identical assignments.
 
+**Status:** Complete; five allocator tests pass, and the seeded API scenario passes repeatedly, including same-snapshot reuse and inaccessible-seat rejection.
+
 ## Phase 4 — Admit cards (scenario 4)
 Background generation, durable/retryable jobs, status read model, card versions, QR validity check, object storage.
 Acceptance: kill a worker during bulk generation and restart; all eligible candidates have exactly one active card, with no gaps or duplicates.

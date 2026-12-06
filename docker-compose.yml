@@ -17,6 +17,21 @@ services:
       timeout: 3s
       retries: 20
 
+  examination-db:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_USER: examination
+      POSTGRES_PASSWORD: local-only-change-me
+      POSTGRES_DB: pariksha_examination
+    ports:
+      - "5434:5432"
+    volumes:
+      - examination_db_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U examination -d pariksha_examination"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
   rabbitmq:
     image: rabbitmq:4-management-alpine
     environment:
@@ -83,14 +98,14 @@ services:
     command: ["pnpm", "--filter", "@parikshahub/examination-api", "dev"]
     environment:
       PORT: "3002"
-      DATABASE_URL: postgresql://pariksha:local-only-change-me@postgres:5432/parikshahub
+      DATABASE_URL: postgresql://examination:local-only-change-me@examination-db:5432/pariksha_examination
       AMQP_URL: amqp://pariksha:local-only-change-me@rabbitmq:5672
       REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://object-store:8333
     ports:
       - "3002:3002"
     depends_on:
-      postgres: { condition: service_healthy }
+      examination-db: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
       redis: { condition: service_healthy }
       object-store: { condition: service_started }
@@ -109,7 +124,6 @@ services:
       PORT: "3003"
       CANDIDATE_API_URL: http://candidate-api:3001
       SIMULATOR_ENABLED: "true"
-      DATABASE_URL: postgresql://pariksha:local-only-change-me@postgres:5432/parikshahub
       AMQP_URL: amqp://pariksha:local-only-change-me@rabbitmq:5672
       REDIS_URL: redis://redis:6379
       S3_ENDPOINT: http://object-store:8333
@@ -129,6 +143,7 @@ services:
       retries: 20
 
 volumes:
+  examination_db_data:
   postgres_data:
   redis_data:
   object_store_data:

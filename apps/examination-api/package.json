@@ -1,16 +1,25 @@
 {
-  "name": "@parikshahub/examination-api",
-  "private": true,
-  "type": "module",
-  "scripts": {
-    "dev": "tsx watch src/index.ts",
-    "check": "tsc --noEmit"
-  },
-  "dependencies": { "express": "5.1.0" },
-  "devDependencies": {
-    "@types/express": "5.0.3",
-    "@types/node": "24.0.0",
-    "tsx": "4.20.3",
-    "typescript": "5.9.2"
-  }
+    "name":  "@parikshahub/examination-api",
+    "private":  true,
+    "type":  "module",
+    "scripts":  {
+                    "dev":  "pnpm db:migrate \u0026\u0026 tsx watch src/index.ts",
+                    "check":  "tsc --noEmit",
+                    "db:generate":  "drizzle-kit generate --config=drizzle.config.ts",
+                    "db:migrate":  "drizzle-kit migrate --config=drizzle.config.ts",
+                    "test":  "tsx --test src/allocation/allocation-domain.test.ts"
+                },
+    "dependencies":  {
+                         "drizzle-orm":  "^0.45.4",
+                         "pg":  "^8.23.1",
+                         "express":  "5.1.0"
+                     },
+    "devDependencies":  {
+                            "drizzle-kit":  "^0.31.11",
+                            "@types/pg":  "^8.23.1",
+                            "@types/express":  "5.0.3",
+                            "@types/node":  "24.0.0",
+                            "tsx":  "4.20.3",
+                            "typescript":  "5.9.2"
+                        }
 }
