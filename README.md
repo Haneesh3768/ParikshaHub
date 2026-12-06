@@ -10,7 +10,7 @@ Requirements: Docker with Docker Compose.
 
     docker compose up --build -d
 
-Candidate, examination, and integration APIs expose the health route on ports 3001, 3002, and 3003. RabbitMQ management is at http://localhost:15672 (local credentials: pariksha / local-only-change-me). The local S3-compatible endpoint is at http://localhost:8333.
+PostgreSQL is available on localhost:5433. Candidate, examination, and integration APIs expose the health route on ports 3001, 3002, and 3003. RabbitMQ management is at http://localhost:15672 (local credentials: pariksha / local-only-change-me). The local S3-compatible endpoint is at http://localhost:8333.
 
 Stop containers and keep local data:
 

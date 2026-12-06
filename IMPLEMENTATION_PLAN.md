@@ -11,7 +11,7 @@
 **Goal:** Fresh-clone startup with PostgreSQL, RabbitMQ, Redis, SeaweedFS S3 storage, and three TypeScript/Express API processes.
 **Acceptance:** Docker Compose starts the stack; all three health routes return healthy; README documents startup and shutdown.
 **Commit:** phase 1: establish runnable platform foundation
-**Status:** Foundation committed; container startup validation pending because Docker Desktop service cannot be started in this environment.
+**Status:** Complete; one-command Compose startup succeeds, all three APIs are healthy, and payment database migrations apply at startup.
 
 ## Phase 2 — Payment correctness (scenario 1)
 Payment intent per application, unique gateway transaction reference, idempotent callbacks, payment state machine, status-query reconciliation, transactional outbox, gateway simulator.

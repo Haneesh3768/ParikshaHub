@@ -8,7 +8,7 @@ services:
       POSTGRES_PASSWORD: local-only-change-me
       POSTGRES_DB: parikshahub
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -54,6 +54,7 @@ services:
       - object_store_data:/data
 
   candidate-api:
+    image: parikshahub/api:local
     build: .
     command: ["pnpm", "--filter", "@parikshahub/candidate-api", "dev"]
     environment:
@@ -76,7 +77,8 @@ services:
       retries: 20
 
   examination-api:
-    build: .
+    image: parikshahub/api:local
+    pull_policy: never
     command: ["pnpm", "--filter", "@parikshahub/examination-api", "dev"]
     environment:
       PORT: "3002"
@@ -91,6 +93,7 @@ services:
       rabbitmq: { condition: service_healthy }
       redis: { condition: service_healthy }
       object-store: { condition: service_started }
+      candidate-api: { condition: service_started }
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 5s
@@ -98,7 +101,8 @@ services:
       retries: 20
 
   integration-api:
-    build: .
+    image: parikshahub/api:local
+    pull_policy: never
     command: ["pnpm", "--filter", "@parikshahub/integration-api", "dev"]
     environment:
       PORT: "3003"
@@ -113,6 +117,7 @@ services:
       rabbitmq: { condition: service_healthy }
       redis: { condition: service_healthy }
       object-store: { condition: service_started }
+      candidate-api: { condition: service_started }
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3003/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
       interval: 5s
