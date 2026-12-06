@@ -13,6 +13,7 @@ export default defineConfig({
   css: { postcss: { plugins: [] } },
   server: {
     host: "0.0.0.0",
+    allowedHosts: [".trycloudflare.com"],
     port: 5173,
     strictPort: true,
     proxy: {
