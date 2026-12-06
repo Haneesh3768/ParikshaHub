@@ -1,6 +1,4 @@
 import { createHash } from "node:crypto";
-import { dirname, resolve } from "node:path";
-import { fileURLToPath } from "node:url";
 import express from "express";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db, pool } from "./db/client.js";
@@ -12,7 +10,6 @@ import { startScanOutboxRelay } from "./events/scan-outbox-relay.js";
 
 const app = express(); app.use(express.json({ limit: "2mb" }));
 const port = Number(process.env.PORT ?? 3002);
-app.use(express.static(resolve(dirname(fileURLToPath(import.meta.url)), "../public")));
 app.get("/healthz", async (_req, res) => { try { await pool.query("select 1"); res.json({ status: "ok", service: "examination-api" }); } catch { res.status(503).json({ status: "unavailable" }); } });
 app.post("/allocation/runs", async (req, res) => {
   try {

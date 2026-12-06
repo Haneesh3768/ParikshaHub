@@ -10,9 +10,9 @@ Requirements: Docker with Docker Compose.
 
     docker compose up --build -d
 
-PostgreSQL is available on localhost:5433. Candidate, examination, and integration APIs expose the health route on ports 3001, 3002, and 3003. Open the local operator dashboard at http://localhost:3002/ to inspect service health, allocation/card status, scan quarantine reviews, payment/result lookups, scoring, notifications, and scenario commands. RabbitMQ management is at http://localhost:15672 (local credentials: pariksha / local-only-change-me). The local S3-compatible endpoint is at http://localhost:8333.
+PostgreSQL is available on localhost:5433. Candidate, examination, and integration APIs expose the health route on ports 3001, 3002, and 3003. Open the React/Vite operator UI at http://localhost:5173/ to inspect service health, allocation/card status, scan quarantine reviews, payment/result lookups, scoring, notifications, and scenario commands. RabbitMQ management is at http://localhost:15672 (local credentials: pariksha / local-only-change-me). The local S3-compatible endpoint is at http://localhost:8333.
 
-The dashboard loads from the examination API at port 3002. Keep the browser URL on `localhost` or `127.0.0.1`; local cross-API health and payment lookups are restricted to those origins.
+The UI runs as its own Vite service and proxies API requests through the Compose network.
 
 Stop containers and keep local data:
 

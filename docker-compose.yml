@@ -243,6 +243,26 @@ services:
       timeout: 3s
       retries: 20
 
+  operator-ui:
+    image: parikshahub/api:local
+    pull_policy: never
+    command: ["pnpm", "--filter", "@parikshahub/operator-ui", "dev"]
+    environment:
+      EXAMINATION_API_URL: http://examination-api:3002
+      CANDIDATE_API_URL: http://candidate-api:3001
+      INTEGRATION_API_URL: http://integration-api:3003
+    ports:
+      - "5173:5173"
+    depends_on:
+      examination-api: { condition: service_healthy }
+      candidate-api: { condition: service_healthy }
+      integration-api: { condition: service_healthy }
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:5173/').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
 volumes:
   examination_db_data:
   postgres_data:
