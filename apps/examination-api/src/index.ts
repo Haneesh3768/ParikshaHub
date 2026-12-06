@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import express from "express";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db, pool } from "./db/client.js";
-import { allocationRuns, admitCardJobs, admitCards, answerKeyVersions, candidateNotifications, candidatePhotos, candidateSubmissions, centerCancellations, manualReviewItems, scanBatches, scanChunks, scanOutboxEvents, scoreRevisions, seatAllocations } from "./db/schema.js";
+import { allocationRuns, admitCardJobs, admitCards, answerKeyVersions, candidateNotifications, candidatePhotos, candidateSubmissions, centerCancellations, manualReviewItems, resultPublications, resultReadModel, scanBatches, scanChunks, scanOutboxEvents, scoreJobs, scoreRevisions, seatAllocations } from "./db/schema.js";
 import { allocateSeats, type AllocationInput } from "./allocation/allocation-domain.js";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { scoreSubmission, sha256, type AnswerKey, type SubmissionAnswers } from "./scoring/scoring-domain.js";
@@ -207,7 +207,7 @@ app.post("/scoring/exams/:examCode/answer-keys", async (req, res) => {
   const examCode = req.params.examCode; const { key, normalizationVersion, scorerVersion, changeReason } = req.body ?? {};
   if (!key || typeof key !== "object" || Array.isArray(key) || !Object.keys(key).length || typeof changeReason !== "string" || !changeReason.trim()) return res.status(400).json({ error: "answer_key_and_change_reason_required" });
   if (normalizationVersion !== "choice-v1" || typeof scorerVersion !== "string" || !scorerVersion.trim()) return res.status(400).json({ error: "supported_normalization_and_scorer_versions_required" });
-  try { for (const [question, rule] of Object.entries(key as Record<string, { answer?: unknown; marks?: unknown; dropped?: unknown }>)) if (!question || typeof rule.answer !== "string" || !Number.isInteger(rule.marks) || Number(rule.marks) < 0 || (rule.dropped !== undefined && typeof rule.dropped !== "boolean")) return res.status(400).json({ error: `invalid_answer_key_rule:${question}` }); } catch { return res.status(400).json({ error: "invalid_answer_key" }); }
+  try { for (const [question, rule] of Object.entries(key as Record<string, { answer?: unknown; marks?: unknown; dropped?: unknown }>)) { const accepted = Array.isArray(rule.answer) ? rule.answer : [rule.answer]; if (!question || !accepted.length || accepted.some((answer) => typeof answer !== "string" || !answer.trim()) || !Number.isInteger(rule.marks) || Number(rule.marks) < 0 || (rule.dropped !== undefined && typeof rule.dropped !== "boolean")) return res.status(400).json({ error: `invalid_answer_key_rule:${question}` }); } } catch { return res.status(400).json({ error: "invalid_answer_key" }); }
   const created = await db.transaction(async (tx) => {
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${examCode}))`);
     const latest = await tx.select().from(answerKeyVersions).where(eq(answerKeyVersions.examCode, examCode)).orderBy(desc(answerKeyVersions.version)).limit(1);
@@ -219,13 +219,14 @@ app.post("/scoring/exams/:examCode/answer-keys", async (req, res) => {
   res.status(201).json({ answerKey: created, keyHash: sha256(JSON.stringify(Object.fromEntries(Object.entries(key as Record<string, unknown>).sort(([a],[b])=>a.localeCompare(b)))) ) });
 });
 app.post("/scoring/exams/:examCode/submissions", async (req, res) => {
-  const examCode = req.params.examCode; const { candidateId, answers } = req.body ?? {};
+  const examCode = req.params.examCode; const { candidateId, answers, shiftId = "shift-unknown", dateOfBirth = null } = req.body ?? {};
   if (typeof candidateId !== "string" || !candidateId.trim() || !answers || typeof answers !== "object" || Array.isArray(answers)) return res.status(400).json({ error: "candidateId_and_answers_required" });
+  if (typeof shiftId !== "string" || !shiftId.trim() || (dateOfBirth !== null && (typeof dateOfBirth !== "string" || Number.isNaN(Date.parse(dateOfBirth))))) return res.status(400).json({ error: "valid_shift_and_date_of_birth_required" });
   const answerSnapshot = Object.fromEntries(Object.entries(answers as Record<string, unknown>).sort(([a],[b])=>a.localeCompare(b)));
   const submissionHash = sha256(JSON.stringify(answerSnapshot));
   const [existing] = await db.select().from(candidateSubmissions).where(and(eq(candidateSubmissions.examCode, examCode), eq(candidateSubmissions.candidateId, candidateId))).limit(1);
   if (existing) return existing.submissionHash === submissionHash ? res.status(200).json({ submission: existing, reused: true }) : res.status(409).json({ error: "submission_is_immutable" });
-  const [submission] = await db.insert(candidateSubmissions).values({ examCode, candidateId, answers: answers as SubmissionAnswers, submissionHash }).onConflictDoNothing().returning();
+  const [submission] = await db.insert(candidateSubmissions).values({ examCode, candidateId, shiftId, dateOfBirth, answers: answers as SubmissionAnswers, submissionHash }).onConflictDoNothing().returning();
   if (submission) return res.status(201).json({ submission, reused: false });
   const [raced] = await db.select().from(candidateSubmissions).where(and(eq(candidateSubmissions.examCode, examCode), eq(candidateSubmissions.candidateId, candidateId))).limit(1);
   return raced?.submissionHash === submissionHash ? res.status(200).json({ submission: raced, reused: true }) : res.status(409).json({ error: "submission_is_immutable" });
@@ -242,6 +243,94 @@ app.post("/scoring/submissions/:submissionId/recalculate", async (req, res) => {
     return { revision, reused: !inserted };
   });
   res.status(result.reused ? 200 : 201).json({ revision: result.revision, percentage: score.percentage, droppedQuestions: score.droppedQuestions, reviewReasons: score.reviewReasons, reused: result.reused });
+});
+app.post("/scoring/exams/:examCode/recalculation-jobs", async (req, res) => {
+  const examCode = req.params.examCode;
+  const [keyVersion] = req.body?.answerKeyVersionId ? await db.select().from(answerKeyVersions).where(and(eq(answerKeyVersions.id, String(req.body.answerKeyVersionId)), eq(answerKeyVersions.examCode, examCode))).limit(1) : await db.select().from(answerKeyVersions).where(and(eq(answerKeyVersions.examCode, examCode), eq(answerKeyVersions.isCurrent, true))).limit(1);
+  if (!keyVersion) return res.status(409).json({ error: "answer_key_version_not_found" });
+  const submissions = await db.select({ id: candidateSubmissions.id }).from(candidateSubmissions).where(eq(candidateSubmissions.examCode, examCode));
+  if (!submissions.length) return res.status(409).json({ error: "exam_has_no_submissions" });
+  const created = await db.insert(scoreJobs).values(submissions.map((submission) => ({ submissionId: submission.id, answerKeyVersionId: keyVersion.id, status: "pending" }))).onConflictDoNothing().returning({ id: scoreJobs.id });
+  res.status(202).json({ examCode, answerKeyVersionId: keyVersion.id, submissionCount: submissions.length, enqueued: created.length, reused: submissions.length - created.length });
+});
+app.get("/scoring/exams/:examCode/recalculation-jobs", async (req, res) => {
+  const [keyVersion] = req.query.answerKeyVersionId ? await db.select().from(answerKeyVersions).where(and(eq(answerKeyVersions.id, String(req.query.answerKeyVersionId)), eq(answerKeyVersions.examCode, req.params.examCode))).limit(1) : await db.select().from(answerKeyVersions).where(and(eq(answerKeyVersions.examCode, req.params.examCode), eq(answerKeyVersions.isCurrent, true))).limit(1);
+  if (!keyVersion) return res.status(404).json({ error: "answer_key_version_not_found" });
+  const jobs = await db.select({ status: scoreJobs.status, attempts: scoreJobs.attempts }).from(scoreJobs).innerJoin(candidateSubmissions, eq(scoreJobs.submissionId, candidateSubmissions.id)).where(and(eq(candidateSubmissions.examCode, req.params.examCode), eq(scoreJobs.answerKeyVersionId, keyVersion.id)));
+  const counts = jobs.reduce<Record<string, number>>((acc, job) => { acc[job.status] = (acc[job.status] ?? 0) + 1; return acc; }, {});
+  res.json({ examCode: req.params.examCode, answerKeyVersionId: keyVersion.id, total: jobs.length, counts, attempts: jobs.reduce((sum, job) => sum + job.attempts, 0) });
+});
+app.post("/results/:examCode/publications", async (req, res) => {
+  const examCode = req.params.examCode;
+  const { announcedAt, reason } = req.body ?? {};
+  const announceDate = typeof announcedAt === "string" ? new Date(announcedAt) : null;
+  if (!announceDate || Number.isNaN(announceDate.getTime()) || typeof reason !== "string" || reason.trim().length < 3) return res.status(400).json({ error: "valid_announcedAt_and_reason_required" });
+  try {
+    const created = await db.transaction(async (tx) => {
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${examCode}))`);
+      const [keyVersion] = await tx.select().from(answerKeyVersions).where(and(eq(answerKeyVersions.examCode, examCode), eq(answerKeyVersions.isCurrent, true))).limit(1);
+      if (!keyVersion) throw new Error("final_answer_key_not_found");
+      const submissions = await tx.select().from(candidateSubmissions).where(eq(candidateSubmissions.examCode, examCode));
+      if (!submissions.length) throw new Error("exam_has_no_submissions");
+      const scores = await tx.select({ submission: candidateSubmissions, revision: scoreRevisions }).from(candidateSubmissions).innerJoin(scoreRevisions, eq(candidateSubmissions.id, scoreRevisions.submissionId)).where(and(eq(candidateSubmissions.examCode, examCode), eq(scoreRevisions.answerKeyVersionId, keyVersion.id)));
+      if (scores.length !== submissions.length) throw new Error(`final_key_scoring_incomplete:${scores.length}/${submissions.length}`);
+      const [same] = await tx.select().from(resultPublications).where(and(eq(resultPublications.examCode, examCode), eq(resultPublications.answerKeyVersionId, keyVersion.id), eq(resultPublications.announcedAt, announceDate))).limit(1);
+      if (same) return { publication: same, reused: true };
+      const previous = await tx.select({ revision: resultPublications.revision }).from(resultPublications).where(eq(resultPublications.examCode, examCode)).orderBy(desc(resultPublications.revision)).limit(1);
+      const [publication] = await tx.insert(resultPublications).values({ examCode, revision: (previous[0]?.revision ?? 0) + 1, answerKeyVersionId: keyVersion.id, announcedAt: announceDate, reason: reason.trim(), status: "scheduled" }).returning();
+      if (!publication) throw new Error("result_publication_insert_failed");
+      const entries = scores.map(({ submission, revision }) => {
+        const shiftId = submission.shiftId;
+        const ruleEntries = Object.entries(keyVersion.key);
+        let wrongCount = 0;
+        for (const [question, rule] of ruleEntries) {
+          if (rule.dropped) continue;
+          const answer = submission.answers[question];
+          if (answer === null || answer === undefined || answer === "") continue;
+          const accepted = Array.isArray(rule.answer) ? rule.answer : [rule.answer];
+          if (!accepted.some((value) => String(value).trim().toUpperCase() === String(answer).trim().toUpperCase())) wrongCount++;
+        }
+        return { submission, revision, shiftId, wrongCount };
+      });
+      const allScores = entries.map((item) => item.revision.rawScore);
+      const overallMean = allScores.reduce((sum, score) => sum + score, 0) / allScores.length;
+      const overallStd = Math.sqrt(allScores.reduce((sum, score) => sum + (score - overallMean) ** 2, 0) / allScores.length);
+      const shifts = new Map<string, number[]>();
+      for (const entry of entries) shifts.set(entry.shiftId, [...(shifts.get(entry.shiftId) ?? []), entry.revision.rawScore]);
+      const shiftStats = new Map([...shifts.entries()].map(([shiftId, values]) => {
+        const mean = values.reduce((sum, score) => sum + score, 0) / values.length;
+        const standardDeviation = Math.sqrt(values.reduce((sum, score) => sum + (score - mean) ** 2, 0) / values.length);
+        return [shiftId, { mean, standardDeviation }];
+      }));
+      const ranked = entries.map((entry) => {
+        const stats = shiftStats.get(entry.shiftId)!;
+        const normalized = stats.standardDeviation === 0 ? overallMean : ((entry.revision.rawScore - stats.mean) / stats.standardDeviation) * overallStd + overallMean;
+        return { ...entry, normalized, normalizedScoreBasisPoints: Math.round(normalized * 100), provenance: { ...(entry.revision.provenance as Record<string, unknown>), resultRevision: publication.revision, answerKeyVersion: keyVersion.version, shiftMean: stats.mean, shiftStandardDeviation: stats.standardDeviation, overallMean, overallStandardDeviation: overallStd, normalizedScore: Math.round(normalized * 100) / 100 } };
+      }).sort((a, b) => b.normalized - a.normalized || a.wrongCount - b.wrongCount || String(a.submission.dateOfBirth ?? "9999-12-31").localeCompare(String(b.submission.dateOfBirth ?? "9999-12-31")) || a.submission.candidateId.localeCompare(b.submission.candidateId));
+      await tx.insert(resultReadModel).values(ranked.map((item, index) => ({ publicationId: publication.id, examCode, candidateId: item.submission.candidateId, scoreRevisionId: item.revision.id, rank: index + 1, rawScore: item.revision.rawScore, normalizedScoreBasisPoints: item.normalizedScoreBasisPoints, shiftId: item.shiftId, answerKeyVersionId: keyVersion.id, provenance: item.provenance })));
+      return { publication, reused: false };
+    });
+    res.status(created.reused ? 200 : 201).json(created);
+  } catch (error) { res.status(409).json({ error: error instanceof Error ? error.message : "result_publication_failed" }); }
+});
+const visiblePublication = async (examCode: string) => {
+  const publications = await db.select().from(resultPublications).where(eq(resultPublications.examCode, examCode)).orderBy(desc(resultPublications.revision));
+  return publications.find((publication) => publication.announcedAt.getTime() <= Date.now());
+};
+app.get("/results/:examCode/candidates/:candidateId", async (req, res) => {
+  const publication = await visiblePublication(req.params.examCode);
+  if (!publication) return res.status(404).json({ error: "result_not_published" });
+  const [result] = await db.select().from(resultReadModel).where(and(eq(resultReadModel.publicationId, publication.id), eq(resultReadModel.candidateId, req.params.candidateId))).limit(1);
+  if (!result) return res.status(404).json({ error: "candidate_result_not_found" });
+  res.json({ publication: { revision: publication.revision, announcedAt: publication.announcedAt, reason: publication.reason }, result });
+});
+app.get("/results/:examCode", async (req, res) => {
+  const publication = await visiblePublication(req.params.examCode);
+  if (!publication) return res.status(404).json({ error: "result_not_published" });
+  const limit = Math.max(1, Math.min(500, Number(req.query.limit ?? 100)));
+  const offset = Math.max(0, Number(req.query.offset ?? 0));
+  const results = await db.select().from(resultReadModel).where(eq(resultReadModel.publicationId, publication.id)).orderBy(asc(resultReadModel.rank)).limit(limit).offset(offset);
+  res.json({ publication: { revision: publication.revision, announcedAt: publication.announcedAt, reason: publication.reason }, results, limit, offset });
 });
 app.get("/scoring/submissions/:submissionId/revisions", async (req, res) => {
   const revisions = await db.select({ revision: scoreRevisions, keyVersion: answerKeyVersions.version, changeReason: answerKeyVersions.changeReason }).from(scoreRevisions).innerJoin(answerKeyVersions, eq(scoreRevisions.answerKeyVersionId, answerKeyVersions.id)).where(eq(scoreRevisions.submissionId, req.params.submissionId)).orderBy(asc(scoreRevisions.createdAt));

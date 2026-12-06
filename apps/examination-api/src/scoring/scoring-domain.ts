@@ -1,5 +1,5 @@
 ﻿import { createHash } from "node:crypto";
-export type AnswerKey = Record<string, { answer: string; marks: number; dropped?: boolean }>;
+export type AnswerKey = Record<string, { answer: string | string[]; marks: number; dropped?: boolean }>;
 export type SubmissionAnswers = Record<string, string | number | null>;
 export type ScoreResult = { rawScore: number; maxScore: number; percentage: number; droppedQuestions: string[]; reviewReasons: string[]; provenance: { submissionHash: string; answerKeyHash: string; normalizationVersion: string; scorerVersion: string; changeReason: string } };
 const normalize = (value: unknown, version: string): string | null => {
@@ -22,10 +22,14 @@ export function scoreSubmission(args: { answers: SubmissionAnswers; answerKey: A
   }
   let rawScore = 0; let maxScore = 0;
   for (const [question, rule] of Object.entries(orderedKey)) {
-    if (!rule.answer || !Number.isInteger(rule.marks) || rule.marks < 0) throw new Error(`invalid answer-key rule for ${question}`);
-    if (rule.dropped) continue;
+    const accepted = Array.isArray(rule.answer) ? rule.answer : [rule.answer];
+    if (!accepted.length || accepted.some((answer) => typeof answer !== "string" || !answer.trim()) || !Number.isInteger(rule.marks) || rule.marks < 0) throw new Error(`invalid answer-key rule for ${question}`);
     maxScore += rule.marks;
-    if (normalize(args.answers[question], args.normalizationVersion) === normalize(rule.answer, args.normalizationVersion)) rawScore += rule.marks;
+    if (rule.dropped) { rawScore += rule.marks; continue; }
+    const candidateAnswer = normalize(args.answers[question], args.normalizationVersion);
+    if (candidateAnswer === null) continue;
+    if (accepted.some((answer) => normalize(answer, args.normalizationVersion) === candidateAnswer)) rawScore += rule.marks;
+    else rawScore -= 0.25;
   }
   return { rawScore, maxScore, percentage: maxScore === 0 ? 0 : Math.round((rawScore / maxScore) * 10000) / 100, droppedQuestions, reviewReasons: reviewReasons.sort(), provenance: { submissionHash: sha256(stable(orderedAnswers)), answerKeyHash: sha256(stable(orderedKey)), normalizationVersion: args.normalizationVersion, scorerVersion: args.scorerVersion, changeReason: args.changeReason } };
 }

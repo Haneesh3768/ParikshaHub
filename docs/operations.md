@@ -35,7 +35,7 @@ The admit-card worker 1 service has a deliberate 12-second processing delay so t
 
 ## Capacity and failure limits
 
-The assessment describes 2,000,000 result lookups in an hour (about 556 lookups/second on average) and 900,000 notifications in 30 minutes (500 sends/second). The prototype has no result lookup read model, notification sender, horizontal API load test, or public deployment, so it has no measured capacity claim. The only scenario fixtures are small. A production test must measure database contention, RabbitMQ queue depth, object-store throughput, worker retry rates, and API latency at representative data volumes.
+The assessment describes 2,000,000 result lookups in an hour (about 556 lookups/second on average) and 900,000 notifications in 30 minutes (500 sends/second). The prototype builds a PostgreSQL result read model and verifies 80 result rows while scoring workers are stopped, but has no horizontal API load test, notification sender, or public deployment, so it has no measured capacity claim. A production test must measure database contention, read-model lookup latency, RabbitMQ queue depth, object-store throughput, worker retry rates, and API latency at representative data volumes.
 
 No provider/region or deployment shape has been chosen, so a monthly cloud cost is not estimated here. A quote needs the target region, database sizing/HA, retained image/PDF volume, egress, and notification-vendor pricing.
 

@@ -329,7 +329,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [candidateId, answers], properties: { candidateId: { type: string }, answers: { type: object, additionalProperties: { oneOf: [{ type: string }, { type: number }, { type: 'null' }] } } } }
+            schema: { type: object, required: [candidateId, answers], properties: { candidateId: { type: string }, shiftId: { type: string }, dateOfBirth: { type: string, format: date }, answers: { type: object, additionalProperties: { oneOf: [{ type: string }, { type: number }, { type: 'null' }] } } } }
       responses:
         "201": { description: Submission stored }
         "200": { description: Same submission replayed }
@@ -348,6 +348,64 @@ paths:
         "201": { description: New score revision with provenance }
         "200": { description: Existing revision replayed }
         "404": { description: Submission not found }
+  /scoring/exams/{examCode}/recalculation-jobs:
+    post:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Enqueue one durable score job per exam submission for a key version
+      parameters:
+        - { in: path, name: examCode, required: true, schema: { type: string } }
+      requestBody:
+        content:
+          application/json:
+            schema: { type: object, properties: { answerKeyVersionId: { type: string, format: uuid } } }
+      responses:
+        "202": { description: Durable jobs queued; duplicate enqueue is idempotent }
+        "409": { description: Key version missing or exam has no submissions }
+    get:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Read scoring job counts and attempts for the selected key version
+      parameters:
+        - { in: path, name: examCode, required: true, schema: { type: string } }
+        - { in: query, name: answerKeyVersionId, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Job counts by state and total attempts }
+        "404": { description: Key version not found }
+  /results/{examCode}/publications:
+    post:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Build a numbered, scheduled result read model after the current key has scored every submission
+      parameters:
+        - { in: path, name: examCode, required: true, schema: { type: string } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [announcedAt, reason], properties: { announcedAt: { type: string, format: date-time }, reason: { type: string } } }
+      responses:
+        "201": { description: Result snapshot built and scheduled }
+        "200": { description: Idempotent publication retry }
+        "409": { description: Final key scoring incomplete }
+  /results/{examCode}/candidates/{candidateId}:
+    get:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Read one result after its publication time from the result read model
+      parameters:
+        - { in: path, name: examCode, required: true, schema: { type: string } }
+        - { in: path, name: candidateId, required: true, schema: { type: string } }
+      responses:
+        "200": { description: Candidate score, rank, revision, and provenance }
+        "404": { description: Not published yet or no candidate row }
+  /results/{examCode}:
+    get:
+      servers: [{ url: http://localhost:3002 }]
+      summary: Read a paginated merit list after its publication time
+      parameters:
+        - { in: path, name: examCode, required: true, schema: { type: string } }
+        - { in: query, name: limit, schema: { type: integer, minimum: 1, maximum: 500, default: 100 } }
+        - { in: query, name: offset, schema: { type: integer, minimum: 0, default: 0 } }
+      responses:
+        "200": { description: Ranked result read-model page }
+        "404": { description: Not published yet }
   /scoring/submissions/{submissionId}/revisions:
     get:
       servers: [{ url: http://localhost:3002 }]
@@ -414,6 +472,9 @@ components:
       type: object
       required: [answer, marks]
       properties:
-        answer: { type: string }
+        answer:
+          oneOf:
+            - { type: string }
+            - { type: array, minItems: 1, items: { type: string } }
         marks: { type: integer, minimum: 0 }
         dropped: { type: boolean, default: false }

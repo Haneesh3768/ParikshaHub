@@ -167,6 +167,30 @@ services:
       examination-api: { condition: service_healthy }
       rabbitmq: { condition: service_healthy }
       object-store: { condition: service_started }
+
+  scoring-worker-1:
+    image: parikshahub/api:local
+    pull_policy: never
+    command: ["pnpm", "--filter", "@parikshahub/examination-api", "worker:scoring"]
+    environment:
+      DATABASE_URL: postgresql://examination:local-only-change-me@examination-db:5432/pariksha_examination
+      WORKER_ID: scoring-1
+      PROCESSING_DELAY_MS: "800"
+    depends_on:
+      examination-api: { condition: service_healthy }
+      examination-db: { condition: service_healthy }
+
+  scoring-worker-2:
+    image: parikshahub/api:local
+    pull_policy: never
+    command: ["pnpm", "--filter", "@parikshahub/examination-api", "worker:scoring"]
+    environment:
+      DATABASE_URL: postgresql://examination:local-only-change-me@examination-db:5432/pariksha_examination
+      WORKER_ID: scoring-2
+      PROCESSING_DELAY_MS: "0"
+    depends_on:
+      examination-api: { condition: service_healthy }
+      examination-db: { condition: service_healthy }
   integration-api:
     image: parikshahub/api:local
     pull_policy: never

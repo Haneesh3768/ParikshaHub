@@ -2,9 +2,9 @@
 
 ## Scope and status
 
-This is a runnable local assessment prototype, not a production examination platform. It implements scenarios 1, 2, 3, 4, 5, 7, 9, and 10 with seeded runners. Scenario 16 is covered for corrupt scan quarantine and isolation. Objection capture/refund success is simulated locally and recorded transactionally; no external payment/refund provider is connected. Relocation notices are durably queued once; SMS/WhatsApp delivery and fallback are still pending. Remaining strong-level scenarios are listed in [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md).
+This is a runnable local assessment prototype, not a production examination platform. It implements scenarios 1, 2, 3, 4, 5, 7, 9, 10, 11, and 12 with seeded runners. Scenario 16 is covered for corrupt scan quarantine and isolation, but operator notification is pending. Objection capture/refund success is simulated locally and recorded transactionally; no external payment/refund provider is connected. Result notifications and SMS/WhatsApp delivery/fallback are still pending. Remaining strong-level work is listed in [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md).
 
-There is no candidate authentication, role-based access control, web UI, department integration, result publication/read model, production deployment, demo login, or walkthrough video. Do not expose this stack to real candidates or the public. Demo identifiers and credentials are local-only.
+There is no candidate authentication, role-based access control, web UI, department integration, production deployment, demo login, or walkthrough video. The local result read model is seeded at 80 rows and is not a substitute for the required scaled load test. Do not expose this stack to real candidates or the public. Demo identifiers and credentials are local-only.
 
 ## Requirements derived from the brief
 
@@ -12,6 +12,7 @@ There is no candidate authentication, role-based access control, web UI, departm
 - Allocation must respect capacity and accessibility constraints, follow stated preferences, and produce the same result from an equivalent frozen input snapshot.
 - Admit-card generation must survive worker termination. Jobs and active cards are durable, card objects live outside PostgreSQL, and the QR token is checked against active card state.
 - Scan ingestion must resume from partial progress, detect identical and conflicting duplicates, verify a checksum manifest, and isolate unreadable images for operator review.
+- Scoring applies +1 for a correct answer, -0.25 for a nonblank wrong answer, 0 for blank, accepts multiple key answers, and awards the question's mark to every candidate when it is dropped.
 - A revised answer key creates a new score revision with its answer-key version, normalization version, scorer version, input hashes, and reason. Replays of the same submission/key/scorer tuple reuse the score revision.
 - Services own their database state. The candidate API owns payment data; the examination API owns allocation, cards, scans, and score history. The integration API calls the candidate API for its signed gateway simulator.
 
@@ -63,8 +64,8 @@ Compose runs three API processes, PostgreSQL databases owned by candidate and ex
 | 8. Human review for unreadable sheets | Partial: corrupt chunks are quarantined and listed; no complete scoring gate | Scan runner |
 | 9. Objection payments/refunds | Pass at 12,000 objections; 4,000 upheld seeded outcomes created exactly 4,000 refunds | `pnpm scenario:objection-refunds` |
 | 10. Corrected answer key and dropped question | Pass, small seeded sample | `pnpm scenario:scoring-revisions` |
-| 11. Scoring worker crash during bulk re-score | Not implemented; scoring is synchronous | — |
-| 12. Timed result publication and read-model load | Not implemented | — |
+| 11. Scoring worker crash during bulk re-score | Pass, 80 seeded submissions; one lease recovered and one revision per submission | `pnpm scenario:scoring-recovery-results` |
+| 12. Timed result publication and read-model load | Pass, 80 seeded rows; results hidden until announced time and available with scoring workers stopped. Scaled load test remains outstanding. | `pnpm scenario:scoring-recovery-results` |
 | 13. SMS/WhatsApp delivery fallback | Not implemented | — |
 | 16. Corrupt image quarantine | Partial: quarantine queue and independent valid-batch completion pass | `pnpm scenario:scan-ingestion` |
 
@@ -75,7 +76,7 @@ The acceptance runners use tiny fixtures. They do not prove behavior at 900,000 
 - The brief gives large-scale volumes but not retention, privacy, exam calendars, centre selection, or exact scoring policy. These must be confirmed before production.
 - Accessibility pools are modeled as non-overlapping general, ground-floor-only, scribe-only, and dual-access pools. Real centers may need more nuanced capacity constraints.
 - Scan chunks in this prototype are bounded binary image payloads with header checks. It does not perform OCR/OMR or establish candidate identity from image contents.
-- Scoring currently runs synchronously per submission. It does not coordinate a bulk final-key barrier or hold a result-publication time.
+- Bulk re-scoring uses leased database jobs and final-key publication waits until each submission has a score revision. Single-submission recalculation remains synchronous for the demonstration API.
 - Several routes are unauthenticated and expose operational/candidate identifiers. This is acceptable only for local demo data.
 - No deployment target, public URL, real monthly infrastructure quote, demo-role logins, or video link is available yet.
 

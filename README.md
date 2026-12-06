@@ -63,6 +63,14 @@ The runner creates and pays for 12,000 answer-key objections at ₹100 each, app
 
 The objection payment capture and refund success are local simulator behavior recorded with ledger and outbox transactions; they do not call an external financial provider.
 
+## Scoring recovery and result publication
+
+This runner kills a scoring worker with an active lease, restarts the standby worker, checks every submission has one revision, schedules a publication in the future, then stops both scoring workers and reads the published result model:
+
+    pnpm scenario:scoring-recovery-results
+
+The run uses a small local fixture. It proves retry and publication gating, not the assessment's 300,000-sheet recovery or 2,000,000-lookup capacity targets.
+
 ## Resumable scan-ingestion scenario
 
 Run after the Compose stack is up and an allocation run exists:
