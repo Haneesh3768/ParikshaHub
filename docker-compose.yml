@@ -152,6 +152,21 @@ services:
     depends_on:
       examination-api: { condition: service_healthy }
       object-store: { condition: service_started }
+  scan-validation-worker:
+    image: parikshahub/api:local
+    pull_policy: never
+    command: ["pnpm", "--filter", "@parikshahub/examination-api", "worker:scan-validation"]
+    environment:
+      DATABASE_URL: postgresql://examination:local-only-change-me@examination-db:5432/pariksha_examination
+      AMQP_URL: amqp://pariksha:local-only-change-me@rabbitmq:5672
+      S3_ENDPOINT: http://object-store:8333
+      S3_BUCKET: parikshahub-documents
+      S3_ACCESS_KEY_ID: admin
+      S3_SECRET_ACCESS_KEY: admin
+    depends_on:
+      examination-api: { condition: service_healthy }
+      rabbitmq: { condition: service_healthy }
+      object-store: { condition: service_started }
   integration-api:
     image: parikshahub/api:local
     pull_policy: never

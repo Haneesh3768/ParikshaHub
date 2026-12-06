@@ -2,10 +2,11 @@ import { createHash } from "node:crypto";
 import express from "express";
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { db, pool } from "./db/client.js";
-import { allocationRuns, admitCardJobs, admitCards, answerKeyVersions, candidateSubmissions, manualReviewItems, scanBatches, scanChunks, scoreRevisions, seatAllocations } from "./db/schema.js";
+import { allocationRuns, admitCardJobs, admitCards, answerKeyVersions, candidateSubmissions, manualReviewItems, scanBatches, scanChunks, scanOutboxEvents, scoreRevisions, seatAllocations } from "./db/schema.js";
 import { allocateSeats, type AllocationInput } from "./allocation/allocation-domain.js";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
 import { scoreSubmission, sha256, type AnswerKey, type SubmissionAnswers } from "./scoring/scoring-domain.js";
+import { startScanOutboxRelay } from "./events/scan-outbox-relay.js";
 
 const app = express(); app.use(express.json({ limit: "2mb" }));
 const port = Number(process.env.PORT ?? 3002);
@@ -95,10 +96,16 @@ app.put("/scans/batches/:batchId/chunks/:chunkIndex", express.raw({ type: "appli
   if (batch.status !== "receiving") return res.status(409).json({ error: "batch_is_not_receiving", status: batch.status });
   const valid = isValidImage(bytes, contentType); const objectKey = `${valid ? "scan-batches" : "scan-quarantine"}/${batch.id}/chunk-${chunkIndex}-${checksum}`;
   await scanS3.send(new PutObjectCommand({ Bucket: scanBucket, Key: objectKey, Body: bytes, ContentType: contentType || "application/octet-stream" }));
-  const [chunk] = await db.insert(scanChunks).values({ batchId: batch.id, chunkIndex, checksum, objectKey, contentType: contentType || "application/octet-stream", byteLength: bytes.length, validImage: valid }).onConflictDoNothing().returning();
-  if (!valid) { await db.update(scanBatches).set({ status: "quarantined", quarantineReason: "unsupported_or_corrupt_image_header" }).where(eq(scanBatches.id, batch.id)); return res.status(422).json({ error: "corrupt_image_quarantined", chunkId: chunk?.id ?? null }); }
+  const chunk = await db.transaction(async (tx) => { const [stored] = await tx.insert(scanChunks).values({ batchId: batch.id, chunkIndex, checksum, objectKey, contentType: contentType || "application/octet-stream", byteLength: bytes.length, validImage: valid }).onConflictDoNothing().returning(); if (stored) await tx.insert(scanOutboxEvents).values({ eventType: "scan.chunk.received", schemaVersion: 1, payload: { batchId: batch.id, chunkIndex, checksum, objectKey } }); return stored; });
+  if (!valid) { console.warn(JSON.stringify({ event: "scan_chunk_quarantined", batchId: batch.id, chunkIndex, checksum })); await db.update(scanBatches).set({ status: "quarantined", quarantineReason: "unsupported_or_corrupt_image_header" }).where(eq(scanBatches.id, batch.id)); return res.status(422).json({ error: "corrupt_image_quarantined", chunkId: chunk?.id ?? null }); }
   if (!chunk) { const [stored] = await db.select().from(scanChunks).where(and(eq(scanChunks.batchId, batch.id), eq(scanChunks.chunkIndex, chunkIndex))).limit(1); if (stored?.checksum !== checksum) return res.status(409).json({ error: "chunk_already_uploaded_with_different_checksum" }); return res.status(200).json({ chunk: stored, replayed: true, batchStatus: batch.status }); }
   res.status(201).json({ chunk, replayed: false, batchStatus: batch.status });
+});
+app.get("/scans/quarantine", async (req, res) => {
+  const limit = Math.max(1, Math.min(100, Number(req.query.limit ?? 50))); const offset = Math.max(0, Number(req.query.offset ?? 0));
+  const batches = await db.select().from(scanBatches).where(eq(scanBatches.status, "quarantined")).orderBy(asc(scanBatches.createdAt)).limit(limit).offset(offset);
+  const items = await Promise.all(batches.map(async (batch) => ({ batch, chunks: await db.select().from(scanChunks).where(eq(scanChunks.batchId, batch.id)).orderBy(asc(scanChunks.chunkIndex)) })));
+  res.json({ items, limit, offset });
 });
 app.post("/scans/batches/:batchId/complete", async (req, res) => {
   const [batch] = await db.select().from(scanBatches).where(eq(scanBatches.id, req.params.batchId)).limit(1); if (!batch) return res.status(404).json({ error: "scan_batch_not_found" });
@@ -106,6 +113,7 @@ app.post("/scans/batches/:batchId/complete", async (req, res) => {
   if (batch.status !== "receiving") return res.status(409).json({ error: "batch_is_not_receiving", status: batch.status });
   const chunks = await db.select().from(scanChunks).where(eq(scanChunks.batchId, batch.id)).orderBy(asc(scanChunks.chunkIndex));
   if (chunks.length !== batch.totalChunks || chunks.some((chunk, index) => chunk.chunkIndex !== index || !chunk.validImage)) return res.status(409).json({ error: "incomplete_or_invalid_chunk_manifest", expected: batch.totalChunks, received: chunks.length });
+  if (chunks.some((chunk) => !chunk.verifiedAt)) return res.status(409).json({ error: "chunk_validation_pending" });
   const manifestChecksum = createHash("sha256").update(chunks.map((chunk) => `${chunk.chunkIndex}:${chunk.checksum}`).join("\n")).digest("hex");
   const [updated] = await db.update(scanBatches).set({ status: "complete", manifestChecksum, completedAt: new Date() }).where(and(eq(scanBatches.id, batch.id), eq(scanBatches.status, "receiving"))).returning();
   if (!updated) return res.status(409).json({ error: "batch_state_changed" });
@@ -158,4 +166,6 @@ app.get("/scoring/submissions/:submissionId/revisions", async (req, res) => {
 app.get("/scoring/exams/:examCode/manual-review", async (req, res) => {
   const items = await db.select({ item: manualReviewItems, revisionId: scoreRevisions.id, submissionId: candidateSubmissions.id, candidateId: candidateSubmissions.candidateId, examCode: candidateSubmissions.examCode }).from(manualReviewItems).innerJoin(scoreRevisions, eq(manualReviewItems.scoreRevisionId, scoreRevisions.id)).innerJoin(candidateSubmissions, eq(scoreRevisions.submissionId, candidateSubmissions.id)).where(eq(candidateSubmissions.examCode, req.params.examCode)).orderBy(asc(manualReviewItems.createdAt));
   res.json({ items });
-});app.listen(port, "0.0.0.0", () => console.log(`examination-api listening on port ${port}`));
+});
+startScanOutboxRelay();
+app.listen(port, "0.0.0.0", () => console.log(`examination-api listening on port ${port}`));

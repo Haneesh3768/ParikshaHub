@@ -1,4 +1,4 @@
-﻿import assert from "node:assert/strict";
+import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 const base = process.env.EXAMINATION_API_URL ?? "http://localhost:3002";
 const currentResponse = await fetch(`${base}/allocation/current`); assert.equal(currentResponse.status, 200); const current = await currentResponse.json();
@@ -11,10 +11,11 @@ const upload = async (index, bytes = chunks[index]) => { const checksum = create
 assert.equal((await upload(0)).status, 201);
 const partial = await fetch(`${base}/scans/batches/${created.batch.id}`); const partialState = await partial.json(); assert.equal(partialState.chunks.length, 1); assert.equal(partialState.batch.status, "receiving");
 assert.equal((await upload(0)).status, 200); assert.equal((await upload(0, Buffer.from([137,80,78,71,13,10,26,10,99]))).status, 409); assert.equal((await upload(1)).status, 201); assert.equal((await upload(2)).status, 201);
+let validationState; const validationDeadline = Date.now() + 15000; do { validationState = await (await fetch(`${base}/scans/batches/${created.batch.id}`)).json(); if (validationState.chunks.length === 3 && validationState.chunks.every((chunk) => chunk.verifiedAt)) break; await new Promise((resolve) => setTimeout(resolve, 250)); } while (Date.now() < validationDeadline); assert.ok(validationState.chunks.every((chunk) => chunk.verifiedAt), "scan validation worker did not verify all uploaded objects");
 const complete = await postJson(`/scans/batches/${created.batch.id}/complete`, {}); assert.equal(complete.status, 200); const firstComplete = await complete.json();
 const replay = await postJson(`/scans/batches/${created.batch.id}/complete`, {}); assert.equal(replay.status, 200); const secondComplete = await replay.json(); assert.equal(secondComplete.replayed, true); assert.equal(secondComplete.manifestChecksum, firstComplete.manifestChecksum);
 const state = await (await fetch(`${base}/scans/batches/${created.batch.id}`)).json(); assert.equal(state.batch.status, "complete"); assert.equal(state.chunks.length, 3);
 const corruptCreate = await postJson("/scans/batches", { idempotencyKey: `${key}-corrupt`, runId: current.run.id, totalChunks: 1 }); const corruptBatch = await corruptCreate.json();
 const corrupt = await fetch(`${base}/scans/batches/${corruptBatch.batch.id}/chunks/0`, { method: "PUT", headers: { "content-type": "application/octet-stream", "x-image-content-type": "image/png" }, body: Buffer.from("not-an-image") }); assert.equal(corrupt.status, 422);
-const quarantined = await (await fetch(`${base}/scans/batches/${corruptBatch.batch.id}`)).json(); assert.equal(quarantined.batch.status, "quarantined"); assert.equal(quarantined.chunks[0].validImage, false);
-console.log(JSON.stringify({ status: "passed", batchId: created.batch.id, resumedChunks: state.chunks.length, manifestChecksum: firstComplete.manifestChecksum, duplicateChunkReplay: true, conflictingDuplicateRejected: true, completionReplay: true, corruptChunkQuarantined: true }));
+const quarantined = await (await fetch(`${base}/scans/batches/${corruptBatch.batch.id}`)).json(); assert.equal(quarantined.batch.status, "quarantined"); assert.equal(quarantined.chunks[0].validImage, false); const queue = await (await fetch(`${base}/scans/quarantine`)).json(); assert.ok(queue.items.some((item) => item.batch.id === corruptBatch.batch.id)); assert.equal(state.batch.status, "complete");
+console.log(JSON.stringify({ status: "passed", batchId: created.batch.id, resumedChunks: state.chunks.length, manifestChecksum: firstComplete.manifestChecksum, duplicateChunkReplay: true, conflictingDuplicateRejected: true, completionReplay: true, corruptChunkQuarantined: true, operatorQueueVisible: true, validBatchCompletedIndependently: true }));

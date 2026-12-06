@@ -227,6 +227,9 @@ importers:
       '@aws-sdk/client-s3':
         specifier: ^3.1185.0
         version: 3.1185.0
+      amqplib:
+        specifier: ^2.4.3
+        version: 2.4.3
       drizzle-orm:
         specifier: ^0.45.4
         version: 0.45.4(@types/pg@8.23.1)(pg@8.23.1)
@@ -243,6 +246,9 @@ importers:
         specifier: ^1.5.4
         version: 1.5.4
     devDependencies:
+      '@types/amqplib':
+        specifier: ^2.2.1
+        version: 2.2.1
       '@types/express':
         specifier: 5.0.3
         version: 5.0.3

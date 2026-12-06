@@ -23,7 +23,7 @@ export const scanBatches = pgTable("scan_batches", {
   id: uuid("id").defaultRandom().primaryKey(), idempotencyKey: text("idempotency_key").notNull().unique(), runId: uuid("run_id").notNull().references(() => allocationRuns.id), totalChunks: integer("total_chunks").notNull(), status: text("status").notNull().default("receiving"), manifestChecksum: text("manifest_checksum"), quarantineReason: text("quarantine_reason"), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(), completedAt: timestamp("completed_at", { withTimezone: true }),
 });
 export const scanChunks = pgTable("scan_chunks", {
-  id: uuid("id").defaultRandom().primaryKey(), batchId: uuid("batch_id").notNull().references(() => scanBatches.id), chunkIndex: integer("chunk_index").notNull(), checksum: text("checksum").notNull(), objectKey: text("object_key").notNull(), contentType: text("content_type").notNull(), byteLength: integer("byte_length").notNull(), validImage: boolean("valid_image").notNull(), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+  id: uuid("id").defaultRandom().primaryKey(), batchId: uuid("batch_id").notNull().references(() => scanBatches.id), chunkIndex: integer("chunk_index").notNull(), checksum: text("checksum").notNull(), objectKey: text("object_key").notNull(), contentType: text("content_type").notNull(), byteLength: integer("byte_length").notNull(), validImage: boolean("valid_image").notNull(), verifiedAt: timestamp("verified_at", { withTimezone: true }), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [uniqueIndex("scan_batch_chunk_unique").on(t.batchId, t.chunkIndex)]);
 export const answerKeyVersions = pgTable("answer_key_versions", {
   id: uuid("id").defaultRandom().primaryKey(), examCode: text("exam_code").notNull(), version: integer("version").notNull(), key: jsonb("answer_key").$type<Record<string, { answer: string; marks: number; dropped?: boolean }>>().notNull(), normalizationVersion: text("normalization_version").notNull(), scorerVersion: text("scorer_version").notNull(), changeReason: text("change_reason").notNull(), isCurrent: boolean("is_current").notNull().default(false), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
@@ -37,3 +37,9 @@ export const scoreRevisions = pgTable("score_revisions", {
 export const manualReviewItems = pgTable("manual_review_items", {
   id: uuid("id").defaultRandom().primaryKey(), scoreRevisionId: uuid("score_revision_id").notNull().references(() => scoreRevisions.id), reason: text("reason").notNull(), status: text("status").notNull().default("open"), createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
 }, (t) => [uniqueIndex("manual_review_revision_reason_unique").on(t.scoreRevisionId, t.reason)]);
+export const scanOutboxEvents = pgTable("scan_outbox_events", {
+  id: uuid("id").defaultRandom().primaryKey(), eventType: text("event_type").notNull(), schemaVersion: integer("schema_version").notNull().default(1), payload: jsonb("payload").$type<Record<string, unknown>>().notNull(), occurredAt: timestamp("occurred_at", { withTimezone: true }).defaultNow().notNull(), publishedAt: timestamp("published_at", { withTimezone: true }), attempts: integer("attempts").notNull().default(0),
+});
+export const processedScanEvents = pgTable("processed_scan_events", {
+  eventId: uuid("event_id").primaryKey(), processedAt: timestamp("processed_at", { withTimezone: true }).defaultNow().notNull(),
+});
