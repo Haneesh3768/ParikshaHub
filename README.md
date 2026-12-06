@@ -55,6 +55,14 @@ Photo update uploads a validated image to object storage and reissues only that 
 
     pnpm scenario:admit-card-photo-reissue
 
+## Objection refund scenario
+
+The runner creates and pays for 12,000 answer-key objections at ₹100 each, applies seeded upheld/rejected decisions, repeats capture and refund requests, and checks refund count and total against the paid amount:
+
+    pnpm scenario:objection-refunds
+
+The objection payment capture and refund success are local simulator behavior recorded with ledger and outbox transactions; they do not call an external financial provider.
+
 ## Resumable scan-ingestion scenario
 
 Run after the Compose stack is up and an allocation run exists:

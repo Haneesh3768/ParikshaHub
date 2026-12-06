@@ -10,6 +10,8 @@ All messages use JSON and carry an event ID, event type, schema version, and occ
 | `payment.intent.created` | 1 | Candidate API outbox | No consumer currently | `{ paymentIntentId, applicationId, amountPaisa }` | Same outbox behavior. |
 | `payment.paid` | 1 | Candidate API outbox | No consumer currently | `{ paymentIntentId, applicationId, amountPaisa, gatewayTransactionReference }` | Same outbox behavior; event dedupe key is unique per intent/type. |
 | `payment.failed` | 1 | Candidate API outbox | No consumer currently | Same payment identity and amount fields | Same outbox behavior. |
+| `answer_key.objection.paid` | 1 | Candidate API objection payment transaction | No consumer currently | `{ objectionId, applicationId, questionId, amountPaisa }` | Outbox is inserted in the same transaction as the paid objection. Local gateway capture is simulated. |
+| `answer_key.objection.refunded` | 1 | Candidate API upheld-objection decision transaction | No consumer currently | `{ objectionId, paymentId, applicationId, amountPaisa, refundId }` | Unique objection/refund idempotency keys prevent duplicate ledger rows; the local simulator marks gateway refund success in the transaction. |
 | `scan.chunk.received` | 1 | Examination API scan outbox | `scan.validation.v1`, consumed by `scan-validation-worker` | `{ batchId, chunkIndex, checksum, objectKey }` | Persistent queue; the worker checks S3 object existence and matches its stored checksum reference, writes its event ID to `processed_scan_events`, marks the chunk verified, then ACKs. Invalid/failed messages are rejected to `parikshahub.dead-letter.v1` / `scan.validation.dlq.v1`. No automatic retry policy is configured for the DLQ. |
 
 ## Envelope

@@ -2,7 +2,7 @@
 
 ## Scope and status
 
-This is a runnable local assessment prototype, not a production examination platform. It implements scenarios 1, 2, 3, 4, 5, 7, and 10 with seeded runners. Scenario 16 is covered for corrupt scan quarantine and isolation. Relocation notices are durably queued once; SMS/WhatsApp delivery and fallback are still pending. Remaining strong-level scenarios are listed in [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md).
+This is a runnable local assessment prototype, not a production examination platform. It implements scenarios 1, 2, 3, 4, 5, 7, 9, and 10 with seeded runners. Scenario 16 is covered for corrupt scan quarantine and isolation. Objection capture/refund success is simulated locally and recorded transactionally; no external payment/refund provider is connected. Relocation notices are durably queued once; SMS/WhatsApp delivery and fallback are still pending. Remaining strong-level scenarios are listed in [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md).
 
 There is no candidate authentication, role-based access control, web UI, department integration, result publication/read model, production deployment, demo login, or walkthrough video. Do not expose this stack to real candidates or the public. Demo identifiers and credentials are local-only.
 
@@ -61,7 +61,7 @@ Compose runs three API processes, PostgreSQL databases owned by candidate and ex
 | 6. Concurrent card downloads | Not implemented | — |
 | 7. Interrupted and duplicate scan upload | Pass, small seeded batch | `pnpm scenario:scan-ingestion` |
 | 8. Human review for unreadable sheets | Partial: corrupt chunks are quarantined and listed; no complete scoring gate | Scan runner |
-| 9. Objection payments/refunds | Not implemented | — |
+| 9. Objection payments/refunds | Pass at 12,000 objections; 4,000 upheld seeded outcomes created exactly 4,000 refunds | `pnpm scenario:objection-refunds` |
 | 10. Corrected answer key and dropped question | Pass, small seeded sample | `pnpm scenario:scoring-revisions` |
 | 11. Scoring worker crash during bulk re-score | Not implemented; scoring is synchronous | — |
 | 12. Timed result publication and read-model load | Not implemented | — |

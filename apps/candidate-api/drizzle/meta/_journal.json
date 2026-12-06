@@ -22,6 +22,13 @@
       "when": 1796538664557,
       "tag": "0002_whole_microchip",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1796551340772,
+      "tag": "0003_freezing_sebastian_shaw",
+      "breakpoints": true
     }
   ]
 }

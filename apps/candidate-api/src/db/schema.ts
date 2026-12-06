@@ -41,6 +41,16 @@ export const paymentIntents = pgTable(
   ],
 );
 
+export const objectionPayments = pgTable("objection_payments", {
+  id: uuid("id").defaultRandom().primaryKey(), applicationId: uuid("application_id").notNull().references(() => applications.id, { onDelete: "restrict" }), questionId: text("question_id").notNull(), idempotencyKey: text("idempotency_key").notNull().unique(), amountPaisa: integer("amount_paisa").notNull().default(10_000), status: text("status").notNull().default("paid"), gatewayTransactionReference: text("gateway_transaction_reference").notNull().unique(), createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const answerKeyObjections = pgTable("answer_key_objections", {
+  id: uuid("id").defaultRandom().primaryKey(), paymentId: uuid("payment_id").notNull().unique().references(() => objectionPayments.id, { onDelete: "restrict" }), applicationId: uuid("application_id").notNull().references(() => applications.id, { onDelete: "restrict" }), questionId: text("question_id").notNull(), status: text("status").notNull().default("open"), decisionReason: text("decision_reason"), decidedAt: timestamp("decided_at", { withTimezone: true }), createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const refundTransactions = pgTable("refund_transactions", {
+  id: uuid("id").defaultRandom().primaryKey(), objectionId: uuid("objection_id").notNull().unique().references(() => answerKeyObjections.id, { onDelete: "restrict" }), idempotencyKey: text("idempotency_key").notNull().unique(), amountPaisa: integer("amount_paisa").notNull(), status: text("status").notNull().default("succeeded"), gatewayRefundReference: text("gateway_refund_reference").notNull().unique(), createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+});
+
 export const processedGatewayEvents = pgTable("processed_gateway_events", {
   eventId: text("event_id").primaryKey(),
   paymentIntentId: uuid("payment_intent_id")

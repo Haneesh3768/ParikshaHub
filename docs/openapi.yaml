@@ -51,6 +51,46 @@ paths:
       responses:
         "200": { description: Payment intent state }
         "404": { description: Intent not found }
+  /applications/{applicationId}/objections:
+    post:
+      servers: [{ url: http://localhost:3001 }]
+      summary: Submit an answer-key objection and simulate its ₹100 capture
+      parameters:
+        - { in: path, name: applicationId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [questionId, idempotencyKey], properties: { questionId: { type: string, maxLength: 100 }, idempotencyKey: { type: string, minLength: 8, maxLength: 200 } } }
+      responses:
+        "201": { description: Paid objection created }
+        "200": { description: Idempotent retry returned existing objection }
+        "400": { description: Invalid request }
+        "404": { description: Application not found }
+        "409": { description: Exam fee unpaid or idempotency payload mismatch }
+  /objections/{objectionId}/decision:
+    post:
+      servers: [{ url: http://localhost:3001 }]
+      summary: Record an upheld/rejected decision; upheld objections create one simulated refund
+      parameters:
+        - { in: path, name: objectionId, required: true, schema: { type: string, format: uuid } }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [outcome, reason], properties: { outcome: { type: string, enum: [upheld, rejected] }, reason: { type: string, minLength: 3, maxLength: 500 } } }
+      responses:
+        "200": { description: Decision and any refund ledger transaction }
+        "404": { description: Objection not found }
+        "409": { description: Conflicting decision or unsettled payment }
+  /applications/{applicationId}/objections/summary:
+    get:
+      servers: [{ url: http://localhost:3001 }]
+      summary: Read objection counts and charged/refunded paisa totals
+      parameters:
+        - { in: path, name: applicationId, required: true, schema: { type: string, format: uuid } }
+      responses:
+        "200": { description: Aggregate objection and refund ledger totals }
   /payment-callbacks:
     post:
       servers: [{ url: http://localhost:3001 }]
