@@ -1,4 +1,4 @@
-import assert from "node:assert/strict";
+﻿import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
 
 const base = process.env.EXAMINATION_API_URL ?? "http://localhost:3002";
@@ -89,8 +89,9 @@ try {
   const idempotentPublish = await post(`/results/${examCode}/publications`, { announcedAt, reason: "all submissions scored against final key" });
   assert.equal(idempotentPublish.status, 200);
   assert.equal((await idempotentPublish.json()).publication.id, publication.id);
-  console.log(json({ status: "passed", examCode, submissions: total, scoringAttempts: finished.attempts, singleRevisionPerSubmission: true, publishedRevision: publication.revision, readModelRows: resultRows.length, scoringWorkersStoppedDuringLookups: true }));
+  console.log(json({ status: "passed", examCode, candidateId: submissions[0].candidateId, submissions: total, scoringAttempts: finished.attempts, singleRevisionPerSubmission: true, publishedRevision: publication.revision, readModelRows: resultRows.length, scoringWorkersStoppedDuringLookups: true }));
 } finally {
   if (workersStopped) compose("up", "-d", "scoring-worker-1", "scoring-worker-2");
   else compose("up", "-d", "scoring-worker-1", "scoring-worker-2");
 }
+
