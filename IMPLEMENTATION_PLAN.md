@@ -43,10 +43,10 @@ Acceptance: revised answers and a dropped question produce a new reproducible sc
 **Status:** Complete; scoring tests pass and the seeded scenario verifies the corrected key, dropped question, two score revisions, provenance replay, and manual-review routing.
 
 ## Phase 7 — Strong-level reliability
-Scenarios 3, 5, 9, 11, 12 and 13 remain unimplemented. Scenario 16 is partially covered by the scan quarantine queue; result read model, refunds, notification fallback, revision delivery, and randomized invariant sequences remain follow-up work.
+Strong-level scope covers scenarios 3, 5, 9, 11, 12, and 13, randomized invariant checks, and a published-result read model. Scenario 16 is partially covered by the scan quarantine queue.
 Acceptance: each claimed scenario has a seeded runner command and invariant check.
 
-**Status:** Partial; two worker kinds now run (lease-based admit-card generation and RabbitMQ-driven scan validation). Scenario 16 quarantine/valid-batch isolation passes. Scenarios 3, 5, 9, 11, 12 and 13 remain unimplemented. Scenario 8 is only partially represented by the quarantine queue. Randomized invariant runs and result read models are also outstanding.
+**Status:** Partial. Scenarios 3 and 5 now pass small seeded local runners: center cancellation creates a replacement allocation while preserving unaffected assignments, invalidates affected QR cards, queues one relocation notice per moved candidate, and prioritizes replacement cards; photo updates reissue only the changed candidate's card. Notice delivery channels are not yet implemented. Scenario 16 quarantine/valid-batch isolation passes. Scenarios 9, 11, 12, and 13, randomized invariant runs, and published-result read models remain outstanding. Scenario 8 is only partially represented by the quarantine queue.
 
 **Status:** Documentation added; public deployment, role logins, a load test, and walkthrough video remain outstanding.
 

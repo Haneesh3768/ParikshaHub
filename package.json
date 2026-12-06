@@ -8,6 +8,8 @@
                     "scenario:payment-duplicate":  "node scripts/scenarios/payment-duplicate.mjs",
                     "scenario:allocation":  "node scripts/scenarios/allocation.mjs",
                     "scenario:admit-cards":  "node scripts/scenarios/admit-cards.mjs",
+                    "scenario:admit-card-photo-reissue":  "node scripts/scenarios/admit-card-photo-reissue.mjs",
+                    "scenario:center-cancellation":  "node scripts/scenarios/center-cancellation.mjs",
                     "scenario:scan-ingestion":  "node scripts/scenarios/scan-ingestion.mjs",
                     "scenario:scoring-revisions":  "node scripts/scenarios/scoring-revisions.mjs"
                 }

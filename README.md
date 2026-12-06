@@ -45,6 +45,16 @@ Run after an allocation run exists and the local Compose stack is up:
 
 The scenario enqueues one durable job per allocated candidate, waits for worker 1 to claim a job, forcibly stops it while generation is delayed, restarts it, and waits for the expired lease to be recovered. It checks that every candidate has one active versioned PDF card, duplicate enqueue creates no additional jobs, and the card QR token verifies. The two workers can be started with the rest of the stack using `docker compose up --build -d`.
 
+## Strong admit-card scenarios
+
+Center cancellation creates a new allocation run, moves only candidates from the cancelled center, keeps the other candidates' center/shift/seat assignments, invalidates the affected old QR cards, queues one deduplicated relocation notice, and prioritizes replacement cards:
+
+    pnpm scenario:center-cancellation
+
+Photo update uploads a validated image to object storage and reissues only that candidate's card with the new photo version:
+
+    pnpm scenario:admit-card-photo-reissue
+
 ## Resumable scan-ingestion scenario
 
 Run after the Compose stack is up and an allocation run exists:

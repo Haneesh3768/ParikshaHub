@@ -1,0 +1,1 @@
+ALTER TABLE "admit_cards" ADD COLUMN "photo_version" integer DEFAULT 0 NOT NULL;

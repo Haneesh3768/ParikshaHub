@@ -2,7 +2,7 @@
 
 ## Scope and status
 
-This is a runnable local assessment prototype, not a production examination platform. It implements the minimum required scenarios 1, 2, 4, 7, and 10 with seeded runners. Scenario 16 is covered for corrupt scan quarantine and isolation. The remaining strong-level scenarios are listed in [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md).
+This is a runnable local assessment prototype, not a production examination platform. It implements scenarios 1, 2, 3, 4, 5, 7, and 10 with seeded runners. Scenario 16 is covered for corrupt scan quarantine and isolation. Relocation notices are durably queued once; SMS/WhatsApp delivery and fallback are still pending. Remaining strong-level scenarios are listed in [IMPLEMENTATION_PLAN.md](../IMPLEMENTATION_PLAN.md).
 
 There is no candidate authentication, role-based access control, web UI, department integration, result publication/read model, production deployment, demo login, or walkthrough video. Do not expose this stack to real candidates or the public. Demo identifiers and credentials are local-only.
 
@@ -55,9 +55,9 @@ Compose runs three API processes, PostgreSQL databases owned by candidate and ex
 |---|---|---|
 | 1. Late duplicate payment callback | Pass | `pnpm scenario:payment-duplicate -- --seed demo-1` |
 | 2. Deterministic allocation | Pass, small seeded sample | `pnpm scenario:allocation` |
-| 3. Centre cancellation and reassignment | Not implemented | — |
+| 3. Centre cancellation and reassignment | Pass, four seeded candidates; notice rows queued exactly once | `pnpm scenario:center-cancellation` |
 | 4. Admit-card worker killed/restarted | Pass, four seeded applicants | `pnpm scenario:admit-cards` |
-| 5. Photo change reissue priority | Not implemented | — |
+| 5. Photo change reissue priority | Pass, two seeded candidates; only changed candidate reissued | `pnpm scenario:admit-card-photo-reissue` |
 | 6. Concurrent card downloads | Not implemented | — |
 | 7. Interrupted and duplicate scan upload | Pass, small seeded batch | `pnpm scenario:scan-ingestion` |
 | 8. Human review for unreadable sheets | Partial: corrupt chunks are quarantined and listed; no complete scoring gate | Scan runner |
