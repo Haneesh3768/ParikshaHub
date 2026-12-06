@@ -2,7 +2,6 @@
 
 Take-home assessment project for a fictional state recruitment examination platform.
 
-See IMPLEMENTATION_PLAN.md for phase status and acceptance criteria.
 
 ## Start
 
@@ -136,6 +135,5 @@ Scale the scan-validation consumer with `docker compose up --scale scan-validati
 - [OpenAPI specification](docs/openapi.yaml)
 - [Event and queue catalog](docs/events.md)
 - [Operations and capacity notes](docs/operations.md)
-- [Implementation plan and phase status](IMPLEMENTATION_PLAN.md)
 
 The repository is not currently deployed publicly. The local demo has role sign-in at the UI proxy, but it is not production identity management and uses synthetic records only. A walkthrough video is still outstanding.
