@@ -3,9 +3,6 @@
   "compilerOptions": {
     "rootDir": "src",
     "outDir": "dist",
-    "paths": {
-      "@pariksha/contracts": ["../contracts/dist/index.d.ts"]
-    },
     "composite": true
   },
   "include": ["src/**/*.ts"]
