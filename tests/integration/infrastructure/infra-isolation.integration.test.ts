@@ -90,10 +90,18 @@ describe('Infrastructure Integration — Live Postgres, Redis, RabbitMQ, MinIO &
 
     await expect(
       appPool.query(`UPDATE application.audit_logs SET action = 'TAMPERED' WHERE id = $1`, [logId]),
+    ).rejects.toThrow(/permission denied/i);
+    await expect(
+      migrationPool.query(`UPDATE application.audit_logs SET action = 'TAMPERED' WHERE id = $1`, [
+        logId,
+      ]),
     ).rejects.toThrow(/append-only/i);
 
     await expect(
       appPool.query(`DELETE FROM application.audit_logs WHERE id = $1`, [logId]),
+    ).rejects.toThrow(/permission denied/i);
+    await expect(
+      migrationPool.query(`DELETE FROM application.audit_logs WHERE id = $1`, [logId]),
     ).rejects.toThrow(/append-only/i);
   });
 

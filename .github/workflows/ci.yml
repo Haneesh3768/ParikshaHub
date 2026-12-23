@@ -21,6 +21,8 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
+      - name: Build contracts before dependent packages
+        run: pnpm --filter @pariksha/contracts build
       - run: pnpm build
       - run: pnpm lint
       - run: pnpm typecheck
