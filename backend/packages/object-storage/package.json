@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "type": "module",
+  "files": ["src", "dist"],
   "main": "./dist/index.js",
   "types": "./src/index.ts",
   "exports": {

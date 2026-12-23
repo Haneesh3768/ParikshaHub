@@ -34,6 +34,11 @@ describe('Infrastructure Integration — Live Postgres, Redis, RabbitMQ, MinIO &
     5,
   );
   const healthPool = createPgPool(env.DATABASE_URL_HEALTH, 3);
+  const migrationPool = createPgPool(
+    process.env.DATABASE_URL_MIGRATION ??
+      'postgresql://pariksha_migrator:dev_migrator_change_me@localhost:5433/pariksha_hub',
+    2,
+  );
   const redis = new Redis(env.REDIS_URL, { lazyConnect: true });
   const rmq = new RabbitMqClient(env.RABBITMQ_URL);
   const s3 = createMinioClient({
@@ -44,14 +49,15 @@ describe('Infrastructure Integration — Live Postgres, Redis, RabbitMQ, MinIO &
   });
 
   beforeAll(async () => {
-    await appPool.query(buildReliabilityTablesSql('application'));
-    await examPool.query(buildReliabilityTablesSql('examination'));
+    await migrationPool.query(buildReliabilityTablesSql('application'));
+    await migrationPool.query(buildReliabilityTablesSql('examination'));
   });
 
   afterAll(async () => {
     await Promise.allSettled([
       appPool.end(),
       examPool.end(),
+      migrationPool.end(),
       healthPool.end(),
       redis.quit(),
       rmq.close(),
