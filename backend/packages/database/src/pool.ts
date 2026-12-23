@@ -25,7 +25,7 @@ export function assertValidSchemaName(schema: string): string {
 }
 
 export function createPgPool(connectionString: string, maxConnections: number = 15): Pool {
-  return new Pool({
+  const pool = new Pool({
     connectionString,
     max: maxConnections,
     idleTimeoutMillis: 30_000,
@@ -33,6 +33,10 @@ export function createPgPool(connectionString: string, maxConnections: number = 
     statement_timeout: 60_000,
     idle_in_transaction_session_timeout: 60_000,
   });
+  pool.on('error', (error) => {
+    process.emitWarning(`PostgreSQL pool idle client error: ${error.message}`);
+  });
+  return pool;
 }
 
 export async function checkPostgresHealth(

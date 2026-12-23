@@ -10,7 +10,7 @@ import {
   type ServiceMetrics,
   type TokenVerifier,
 } from '@pariksha/observability';
-import type { Clock } from '@pariksha/shared-config';
+import type { Clock, BaseEnv } from '@pariksha/shared-config';
 import type { NotificationEngine } from './notification-engine.js';
 
 export interface NotificationAppDeps {
@@ -20,6 +20,7 @@ export interface NotificationAppDeps {
   logger: Logger;
   metrics: ServiceMetrics;
   tokenVerifier: TokenVerifier;
+  nodeEnv: BaseEnv['NODE_ENV'];
   checkHealth?: () => Promise<{ ok: boolean; details?: unknown }>;
 }
 
@@ -86,6 +87,10 @@ export function createNotificationApp(deps: NotificationAppDeps): Express {
     requireAuth,
     requireRoles('SUPER_ADMIN'),
     async (req, res) => {
+      if (deps.nodeEnv === 'production') {
+        res.status(404).json({ error: 'NOT_FOUND' });
+        return;
+      }
       const count = Math.min(
         200,
         Math.max(1, Number((req.body as { count?: number }).count ?? 50)),
@@ -104,6 +109,10 @@ export function createNotificationApp(deps: NotificationAppDeps): Express {
     requireAuth,
     requireRoles('SUPER_ADMIN'),
     async (_req, res) => {
+      if (deps.nodeEnv === 'production') {
+        res.status(404).json({ error: 'NOT_FOUND' });
+        return;
+      }
       const depts = Array.from({ length: 40 }, (_, i) => `DEPT-${String(i + 1).padStart(2, '0')}`);
       await deps.engine.enqueueDepartmentWebhooks(2, depts, { meritHash: 'demo-rev-2' });
       const out = await deps.engine.dispatchPendingDepartmentWebhooks(true);

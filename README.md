@@ -2,7 +2,7 @@
 
 ParikshaHub is a fault-tolerant distributed examination management platform designed for a government recruitment board conducting examinations for **900,000 candidates**, **450 centres**, **30 districts**, **3 shifts**, **150 questions per shift**, and **40 recruiting departments**.
 
-> **Status:** All 18 distributed-system reliability scenarios are implemented across 8 isolated PostgreSQL schemas (`application`, `payment`, `examination`, `admit_card`, `scanning`, `scoring`, `result`, `notification`). k6 load-test script is ready in `tests/load/result-lookups.k6.js`.
+> **Status:** Architecture reference and development platform. The repository includes 18 scenario tests and a k6 script, but production capacity, recovery targets, and deployment readiness have not been validated. Do not treat this as a production-ready examination platform yet.
 
 ## Quick Start (Fresh Clone)
 

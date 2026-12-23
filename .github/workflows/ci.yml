@@ -84,6 +84,7 @@ jobs:
           POSTGRES_DB: pariksha_hub
           POSTGRES_ADMIN_USER: pariksha_admin
           POSTGRES_ADMIN_PASSWORD: ci_admin_password
+          DATABASE_URL_MIGRATION: postgresql://pariksha_migrator:dev_migrator_change_me@localhost:5433/pariksha_hub
           DATABASE_URL_APPLICATION: postgresql://svc_application:dev_app_change_me@localhost:5433/pariksha_hub?schema=application
           DATABASE_URL_PAYMENT: postgresql://svc_payment:dev_pay_change_me@localhost:5433/pariksha_hub?schema=payment
           DATABASE_URL_EXAMINATION: postgresql://svc_examination:dev_exam_change_me@localhost:5433/pariksha_hub?schema=examination
@@ -103,6 +104,7 @@ jobs:
           POSTGRES_DB: pariksha_hub
           POSTGRES_ADMIN_USER: pariksha_admin
           POSTGRES_ADMIN_PASSWORD: ci_admin_password
+          DATABASE_URL_MIGRATION: postgresql://pariksha_migrator:dev_migrator_change_me@localhost:5433/pariksha_hub
           DATABASE_URL_HEALTH: postgresql://svc_health:dev_health_change_me@localhost:5433/pariksha_hub
           DATABASE_URL_APPLICATION: postgresql://svc_application:dev_app_change_me@localhost:5433/pariksha_hub?schema=application
           DATABASE_URL_PAYMENT: postgresql://svc_payment:dev_pay_change_me@localhost:5433/pariksha_hub?schema=payment

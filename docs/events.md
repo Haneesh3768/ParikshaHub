@@ -51,4 +51,4 @@
 
 ## 4. Schema Evolution & Upcasting
 
-`EventUpcasterRegistry` transforms `v1` events into newer consumer expectations (`v2`, `v3`) deterministically so old and new consumers run concurrently during rolling deployments (Scenario 17).
+`EventUpcasterRegistry` contains deterministic `v1` to newer-version transformations and is exercised by unit and scenario tests. Rolling deployments against mixed production versions have not been demonstrated in this repository.

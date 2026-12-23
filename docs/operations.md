@@ -15,11 +15,17 @@
 
 ## 3. Backup, Restore & Disaster Recovery
 
-- Tier 1 (`payment`, `examination`, `scoring`, `result` DBs + MinIO OMR scans): `RPO <= 1 min` (WAL/PITR), `RTO <= 15 min`.
-- Tier 2 (`Redis`): Ephemeral cache; safely rebuildable from PostgreSQL on restart.
+- **Target only, not verified:** Tier 1 (`payment`, `examination`, `scoring`, `result` DBs + MinIO OMR scans) aims for `RPO <= 1 min` (WAL/PITR) and `RTO <= 15 min`.
+- This repository does not provision WAL archiving, object-store replication, automated restore drills, or evidence that these targets are met. Do not use these values as an operational commitment until they are deployed and measured.
+- Tier 2 (`Redis`) is intended as an ephemeral cache. Rebuild behavior must be validated per key family before treating all Redis state as disposable.
 
 ## 4. Monitoring & Resource Limits
 
 - Structured JSON logs via `pino` with redacted auth fields and `correlationId`/`traceId` mixins.
 - Prometheus (`http://localhost:9090`) scrapes `/metrics` from `api-gateway`; Grafana (`http://localhost:3001`) auto-provisions the `ParikshaHub — Gateway & System Overview` dashboard.
-- `docker-compose.yml` enforces explicit CPU/memory limits on all containers.
+- `docker-compose.yml` enforces explicit CPU/memory limits on local infrastructure containers.
+
+## 5. Database Roles and Migrations
+
+- Runtime `svc_*` roles are intended for DML only. Schema changes use `pariksha_migrator` through `DATABASE_URL_MIGRATION`.
+- For an existing database initialized before this split, run `infrastructure/postgres/harden-runtime-roles.sql` as the database administrator, then deploy migrations using the migration URL. Review role changes against the target database before applying them.

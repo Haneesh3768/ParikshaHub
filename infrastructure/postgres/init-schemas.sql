@@ -17,6 +17,16 @@ END
 $$;
 GRANT CONNECT ON DATABASE pariksha_hub TO svc_health;
 
+-- Migrations run under this owner role; runtime roles never own schemas or objects.
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'pariksha_migrator') THEN
+    CREATE ROLE pariksha_migrator WITH LOGIN PASSWORD 'dev_migrator_change_me' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+  END IF;
+END
+$$;
+GRANT CONNECT ON DATABASE pariksha_hub TO pariksha_migrator;
+
 -- Macro-like DO block to create the 8 isolated schemas and 8 service roles
 DO $$
 DECLARE
@@ -34,7 +44,8 @@ BEGIN
       ('notification', 'svc_notification', 'dev_notif_change_me')
     ) AS t(schema_name, role_name, role_pass)
   LOOP
-    EXECUTE format('CREATE SCHEMA IF NOT EXISTS %I', spec.schema_name);
+    EXECUTE format('CREATE SCHEMA IF NOT EXISTS %I AUTHORIZATION pariksha_migrator', spec.schema_name);
+    EXECUTE format('ALTER SCHEMA %I OWNER TO pariksha_migrator', spec.schema_name);
 
     IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = spec.role_name) THEN
       EXECUTE format(
@@ -45,19 +56,19 @@ BEGIN
     END IF;
 
     EXECUTE format('GRANT CONNECT ON DATABASE pariksha_hub TO %I', spec.role_name);
-    EXECUTE format('GRANT USAGE, CREATE ON SCHEMA %I TO %I', spec.schema_name, spec.role_name);
-    EXECUTE format('ALTER SCHEMA %I OWNER TO %I', spec.schema_name, spec.role_name);
+    EXECUTE format('GRANT USAGE ON SCHEMA %I TO %I', spec.schema_name, spec.role_name);
+    EXECUTE format('GRANT CREATE ON SCHEMA %I TO pariksha_migrator', spec.schema_name);
     EXECUTE format('ALTER ROLE %I SET search_path TO %I', spec.role_name, spec.schema_name);
     EXECUTE format('REVOKE ALL ON SCHEMA %I FROM PUBLIC', spec.schema_name);
 
     -- Default privileges for tables/sequences created inside the schema
     EXECUTE format(
-      'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I',
-      spec.role_name, spec.schema_name, spec.role_name
+      'ALTER DEFAULT PRIVILEGES FOR ROLE pariksha_migrator IN SCHEMA %I GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO %I',
+      spec.schema_name, spec.role_name
     );
     EXECUTE format(
-      'ALTER DEFAULT PRIVILEGES FOR ROLE %I IN SCHEMA %I GRANT USAGE, SELECT ON SEQUENCES TO %I',
-      spec.role_name, spec.schema_name, spec.role_name
+      'ALTER DEFAULT PRIVILEGES FOR ROLE pariksha_migrator IN SCHEMA %I GRANT USAGE, SELECT ON SEQUENCES TO %I',
+      spec.schema_name, spec.role_name
     );
   END LOOP;
 END

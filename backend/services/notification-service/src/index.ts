@@ -59,6 +59,7 @@ async function bootstrap(): Promise<void> {
     logger,
     metrics,
     tokenVerifier,
+    nodeEnv: env.NODE_ENV,
     checkHealth: async () => {
       const [pg, broker] = await Promise.all([checkPostgresHealth(pool), rmq.checkHealth()]);
       return { ok: pg.ok && broker.ok, details: { notificationDb: pg, rabbitmq: broker } };
