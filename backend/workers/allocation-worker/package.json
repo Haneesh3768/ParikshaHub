@@ -1,0 +1,30 @@
+{
+  "name": "@pariksha/allocation-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "exports": {
+    ".": {
+      "development": "./src/index.ts",
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\""
+  },
+  "dependencies": {
+    "@pariksha/allocation-domain": "workspace:*",
+    "@pariksha/contracts": "workspace:*",
+    "@pariksha/database": "workspace:*",
+    "@pariksha/event-utils": "workspace:*",
+    "@pariksha/observability": "workspace:*",
+    "@pariksha/shared-config": "workspace:*",
+    "zod": "^3.24.2"
+  }
+}

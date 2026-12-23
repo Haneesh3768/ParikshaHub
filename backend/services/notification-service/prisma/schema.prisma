@@ -1,0 +1,100 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma-notification"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL_NOTIFICATION")
+}
+
+model NotificationDelivery {
+  id                String    @id @db.Uuid
+  candidateId       String    @map("candidate_id") @db.Uuid
+  revisionNumber    Int       @map("revision_number")
+  channel           String
+  providerId        String?   @map("provider_id")
+  idempotencyKey    String    @unique @map("idempotency_key")
+  state             String    @default("PENDING")
+  providerMessageId String?   @map("provider_message_id")
+  messageBody       String    @map("message_body")
+  attemptCount      Int       @default(0) @map("attempt_count")
+  dlrDeadlineAt     DateTime? @map("dlr_deadline_at") @db.Timestamptz
+  deliveredAt       DateTime? @map("delivered_at") @db.Timestamptz
+  lastError         String?   @map("last_error")
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([candidateId, revisionNumber, channel])
+  @@index([state, dlrDeadlineAt])
+  @@map("notification_deliveries")
+}
+
+model DepartmentWebhookDelivery {
+  id             String    @id @db.Uuid
+  revisionNumber Int       @map("revision_number")
+  departmentCode String    @map("department_code")
+  idempotencyKey String    @unique @map("idempotency_key")
+  status         String    @default("PENDING")
+  attemptCount   Int       @default(0) @map("attempt_count")
+  nextAttemptAt  DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz
+  payloadJson    Json      @map("payload_json")
+  lastHttpStatus Int?      @map("last_http_status")
+  lastError      String?   @map("last_error")
+  deliveredAt    DateTime? @map("delivered_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@unique([revisionNumber, departmentCode])
+  @@index([status, nextAttemptAt])
+  @@map("department_webhook_deliveries")
+}
+
+model OutboxEvent {
+  id             String    @id @db.Uuid
+  aggregateType  String    @map("aggregate_type")
+  aggregateId    String    @map("aggregate_id")
+  eventType      String    @map("event_type")
+  schemaVersion  Int       @default(1) @map("schema_version")
+  idempotencyKey String    @map("idempotency_key")
+  correlationId  String    @map("correlation_id")
+  traceId        String    @map("trace_id")
+  producer       String
+  payload        Json
+  status         String    @default("PENDING")
+  retryCount     Int       @default(0) @map("retry_count")
+  lastError      String?   @map("last_error")
+  nextAttemptAt  DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  publishedAt    DateTime? @map("published_at") @db.Timestamptz
+
+  @@unique([eventType, idempotencyKey])
+  @@map("outbox_events")
+}
+
+model ProcessedEvent {
+  eventId       String   @map("event_id") @db.Uuid
+  consumerGroup String   @map("consumer_group")
+  eventType     String   @map("event_type")
+  processedAt   DateTime @default(now()) @map("processed_at") @db.Timestamptz
+
+  @@id([eventId, consumerGroup])
+  @@map("processed_events")
+}
+
+model AuditLog {
+  id            BigInt   @id @default(autoincrement())
+  actorId       String   @map("actor_id")
+  actorRole     String   @map("actor_role")
+  action        String
+  targetType    String   @map("target_type")
+  targetId      String   @map("target_id")
+  beforeDigest  Json?    @map("before_digest")
+  afterDigest   Json?    @map("after_digest")
+  reason        String?
+  correlationId String   @map("correlation_id")
+  traceId       String   @map("trace_id")
+  occurredAt    DateTime @default(now()) @map("occurred_at") @db.Timestamptz
+
+  @@map("audit_logs")
+}

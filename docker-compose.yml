@@ -1,0 +1,176 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    container_name: pariksha-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-pariksha_hub}
+      POSTGRES_USER: ${POSTGRES_ADMIN_USER:-pariksha_admin}
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:-dev_admin_change_me}
+    ports:
+      - '${POSTGRES_PORT:-5433}:5432'
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init-schemas.sql:/docker-entrypoint-initdb.d/01-init-schemas.sql:ro
+    healthcheck:
+      test:
+        [
+          'CMD-SHELL',
+          'pg_isready -U ${POSTGRES_ADMIN_USER:-pariksha_admin} -d ${POSTGRES_DB:-pariksha_hub}',
+        ]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    deploy:
+      resources:
+        limits:
+          memory: 1024M
+          cpus: '1.5'
+
+  redis:
+    image: redis:7-alpine
+    container_name: pariksha-redis
+    restart: unless-stopped
+    command:
+      [
+        'redis-server',
+        '--requirepass',
+        '${REDIS_PASSWORD:-dev_redis_change_me}',
+        '--maxmemory',
+        '256mb',
+        '--maxmemory-policy',
+        'allkeys-lru',
+      ]
+    ports:
+      - '${REDIS_PORT:-6379}:6379'
+    healthcheck:
+      test: ['CMD', 'redis-cli', '-a', '${REDIS_PASSWORD:-dev_redis_change_me}', 'ping']
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    deploy:
+      resources:
+        limits:
+          memory: 384M
+          cpus: '0.5'
+
+  rabbitmq:
+    image: rabbitmq:3.13-management-alpine
+    container_name: pariksha-rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBITMQ_USER:-pariksha}
+      RABBITMQ_DEFAULT_PASS: ${RABBITMQ_PASSWORD:-dev_rmq_change_me}
+      RABBITMQ_DEFAULT_VHOST: ${RABBITMQ_VHOST:-/pariksha}
+    ports:
+      - '${RABBITMQ_PORT:-5672}:5672'
+      - '${RABBITMQ_MGMT_PORT:-15672}:15672'
+    volumes:
+      - rabbitmq_data:/var/lib/rabbitmq
+    healthcheck:
+      test: ['CMD', 'rabbitmq-diagnostics', '-q', 'ping']
+      interval: 10s
+      timeout: 5s
+      retries: 12
+    deploy:
+      resources:
+        limits:
+          memory: 768M
+          cpus: '1.0'
+
+  minio:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: pariksha-minio
+    restart: unless-stopped
+    user: '0:0'
+    command: server /data --console-address ":9001"
+    environment:
+      HOME: /tmp
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-pariksha_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-dev_minio_change_me}
+    ports:
+      - '${MINIO_API_PORT:-9000}:9000'
+      - '${MINIO_CONSOLE_PORT:-9001}:9001'
+    volumes:
+      - minio_data:/data
+    healthcheck:
+      test: ['CMD', 'mc', '--config-dir', '/tmp/.mc', 'ready', 'local']
+      interval: 5s
+      timeout: 5s
+      retries: 12
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.5'
+
+  minio-init:
+    image: cgr.dev/chainguard/minio:latest
+    container_name: pariksha-minio-init
+    depends_on:
+      minio:
+        condition: service_healthy
+    environment:
+      HOME: /tmp
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-pariksha_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-dev_minio_change_me}
+      MINIO_BUCKET_DOCS: ${MINIO_BUCKET_DOCS:-pariksha-docs}
+      MINIO_BUCKET_CARDS: ${MINIO_BUCKET_CARDS:-pariksha-cards}
+      MINIO_BUCKET_SHEETS: ${MINIO_BUCKET_SHEETS:-pariksha-sheets}
+    entrypoint: ['/bin/sh', '-c']
+    command:
+      - |
+        mc --config-dir /tmp/.mc alias set pariksha http://minio:9000 "$$MINIO_ROOT_USER" "$$MINIO_ROOT_PASSWORD" &&
+        mc --config-dir /tmp/.mc mb --ignore-existing pariksha/"$$MINIO_BUCKET_DOCS" &&
+        mc --config-dir /tmp/.mc mb --ignore-existing pariksha/"$$MINIO_BUCKET_CARDS" &&
+        mc --config-dir /tmp/.mc mb --ignore-existing pariksha/"$$MINIO_BUCKET_SHEETS" &&
+        mc --config-dir /tmp/.mc version enable pariksha/"$$MINIO_BUCKET_DOCS" &&
+        mc --config-dir /tmp/.mc version enable pariksha/"$$MINIO_BUCKET_CARDS" &&
+        mc --config-dir /tmp/.mc version enable pariksha/"$$MINIO_BUCKET_SHEETS" &&
+        echo "MinIO buckets initialized with versioning."
+    restart: 'no'
+
+  prometheus:
+    image: prom/prometheus:v3.2.0
+    container_name: pariksha-prometheus
+    restart: unless-stopped
+    ports:
+      - '${PROMETHEUS_PORT:-9090}:9090'
+    volumes:
+      - ./infrastructure/prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - prometheus_data:/prometheus
+    extra_hosts:
+      - 'host.docker.internal:host-gateway'
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.5'
+
+  grafana:
+    image: grafana/grafana:11.5.2
+    container_name: pariksha-grafana
+    restart: unless-stopped
+    depends_on:
+      - prometheus
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-dev_grafana_change_me}
+      GF_USERS_ALLOW_SIGN_UP: 'false'
+    ports:
+      - '${GRAFANA_PORT:-3001}:3000'
+    volumes:
+      - ./infrastructure/grafana/provisioning:/etc/grafana/provisioning:ro
+      - grafana_data:/var/lib/grafana
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.5'
+
+volumes:
+  postgres_data:
+  rabbitmq_data:
+  minio_data:
+  prometheus_data:
+  grafana_data:

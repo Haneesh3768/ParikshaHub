@@ -1,0 +1,416 @@
+openapi: 3.1.0
+info:
+  title: ParikshaHub API Gateway
+  version: 1.0.0
+  description: Gateway & Service Endpoints (Auth, Candidate Profile/Docs/Applications, Payments, Examination & Allocation, Admit Cards & QR, Scanning & Attendance, Scoring & Objections, Results & Merit, Notifications & Departments, Simulator Ops)
+servers:
+  - url: http://localhost:4000
+paths:
+  /healthz:
+    get:
+      summary: Process liveness check
+      responses:
+        '200':
+          description: Gateway process is alive
+  /readyz:
+    get:
+      summary: Infrastructure readiness check (Postgres, Redis, RabbitMQ, MinIO)
+      responses:
+        '200':
+          description: All dependencies ready
+        '503':
+          description: One or more dependencies unavailable
+  /metrics:
+    get:
+      summary: Prometheus metrics exposition
+      responses:
+        '200':
+          description: Prometheus text exposition format
+  /.well-known/jwks.json:
+    get:
+      summary: RS256 JSON Web Key Set
+      responses:
+        '200':
+          description: Active public verification keys
+  /api/v1/auth/register:
+    post:
+      summary: Register new candidate account and issue RS256 JWT
+      responses:
+        '201':
+          description: Candidate registered and authenticated
+        '409':
+          description: Email or phone already registered
+  /api/v1/auth/login:
+    post:
+      summary: Authenticate candidate credentials and issue RS256 JWT
+      responses:
+        '200':
+          description: Authenticated
+        '401':
+          description: Invalid credentials
+  /api/v1/auth/dev-token:
+    post:
+      summary: Issue signed RS256 dev token (disabled in production)
+      responses:
+        '200':
+          description: Signed JWT access token
+        '403':
+          description: Dev auth disabled
+  /api/v1/auth/me:
+    get:
+      summary: Return verified actor claims
+      responses:
+        '200':
+          description: Authenticated actor claims
+  /api/v1/applications/reference-data:
+    get:
+      summary: Master district, department, and fee schedule metadata
+      responses:
+        '200':
+          description: Reference metadata
+  /api/v1/candidates/{candidateId}/profile:
+    get:
+      summary: Fetch candidate profile, documents, and short-lived presigned photo URL
+      responses:
+        '200':
+          description: Candidate profile details
+        '403':
+          description: Candidate isolation violation
+    put:
+      summary: Create or update candidate profile & accessibility preferences
+      responses:
+        '200':
+          description: Profile saved
+  /api/v1/candidates/{candidateId}/photo:
+    post:
+      summary: Upload candidate photograph to MinIO (increments photoVersion & queues outbox event)
+      responses:
+        '200':
+          description: Photo uploaded
+        '413':
+          description: File exceeds 2MB limit
+  /api/v1/candidates/{candidateId}/documents:
+    post:
+      summary: Upload candidate supporting document to MinIO
+      responses:
+        '200':
+          description: Document uploaded
+  /api/v1/candidates/{candidateId}/applications:
+    get:
+      summary: List candidate applications
+      responses:
+        '200':
+          description: Candidate applications
+    post:
+      summary: Submit examination application with 3 distinct districts & server-calculated fee
+      responses:
+        '201':
+          description: Application submitted
+  /api/v1/candidates/{candidateId}/payments:
+    get:
+      summary: List candidate payment intents, transactions, and refunds
+      responses:
+        '200':
+          description: Candidate payment history
+  /api/v1/payments/initiate:
+    post:
+      summary: Initiate idempotent examination fee payment
+      responses:
+        '200':
+          description: Idempotent replay of existing active/completed intent
+        '201':
+          description: Gateway order created; awaiting callback
+        '202':
+          description: Gateway timeout; intent held in PENDING_GATEWAY
+  /api/v1/payments/webhooks/gateway:
+    post:
+      summary: Receive HMAC-SHA256 signed payment gateway callback
+      responses:
+        '200':
+          description: Callback processed or safely deduplicated
+        '401':
+          description: Invalid HMAC signature
+  /api/v1/payments/{intentId}/reconcile:
+    post:
+      summary: Actively query payment gateway order status for stuck PENDING_GATEWAY intents
+      responses:
+        '200':
+          description: Reconciliation result
+  /api/v1/admin/applications:
+    get:
+      summary: Admin view of submitted applications
+      responses:
+        '200':
+          description: Application list
+  /api/v1/admin/payments:
+    get:
+      summary: Finance/Super Admin payment ledger
+      responses:
+        '200':
+          description: Payment ledger
+  /api/v1/simulators/payment-gateway/failures:
+    get:
+      summary: Inspect current payment gateway failure injection settings
+      responses:
+        '200':
+          description: Failure configuration
+    put:
+      summary: Update payment gateway failure injection settings
+      responses:
+        '200':
+          description: Updated failure configuration
+  /api/v1/admin/exam/seed-network:
+    post:
+      summary: Seed up to 30 districts, 3 shifts, and exam centres with shift capacities
+      responses:
+        '201':
+          description: Network seeded
+  /api/v1/admin/exam/centres:
+    get:
+      summary: List exam centres, shift capacities, active allocations, and eligible candidate count
+      responses:
+        '200':
+          description: Centres summary
+    post:
+      summary: Add an active examination centre across all configured shifts
+      responses:
+        '201':
+          description: Centre created
+  /api/v1/admin/exam/seed-candidates:
+    post:
+      summary: Bulk seed synthetic eligible candidates for allocation scale tests
+      responses:
+        '201':
+          description: Eligible candidates seeded
+  /api/v1/admin/exam/allocations/runs:
+    get:
+      summary: List recent allocation runs and snapshot/output hashes
+      responses:
+        '200':
+          description: Allocation runs list
+    post:
+      summary: Freeze immutable allocation snapshot and queue FULL_INITIAL run (409 if active)
+      responses:
+        '202':
+          description: Allocation run queued
+        '409':
+          description: No eligible candidates or active FULL_INITIAL run already pending/running
+  /api/v1/admin/exam/allocations/runs/{runId}:
+    get:
+      summary: Get detailed status and checkpoint progress of an allocation run
+      responses:
+        '200':
+          description: Allocation run detail
+  /api/v1/admin/exam/centres/{centreId}/cancel:
+    post:
+      summary: Cancel an exam centre after compatibility feasibility check (raises capacity shortfall exception if infeasible)
+      responses:
+        '202':
+          description: Centre cancelled and incremental v2 cohort reallocation queued
+        '409':
+          description: CAPACITY_SHORTFALL_EXCEPTION raised with shortfall metrics
+  /api/v1/admin/exam/exceptions:
+    get:
+      summary: List open and resolved capacity shortfall exceptions
+      responses:
+        '200':
+          description: Exceptions list
+  /api/v1/admin/exam/exceptions/{exceptionId}/retry-reallocation:
+    post:
+      summary: Re-run feasibility check and queue v2 cohort reallocation after adding relief capacity
+      responses:
+        '202':
+          description: Relief reallocation queued
+  /api/v1/candidates/{candidateId}/allocation:
+    get:
+      summary: Candidate seat lookup (BOLA isolated) with active seat and allocation version history
+      responses:
+        '200':
+          description: Candidate allocation detail and history
+  /api/v1/admin/admit-cards/jobs/bulk:
+    post:
+      summary: Queue bulk admit card generation job for actively allocated candidates missing current VALID cards
+      responses:
+        '202':
+          description: Bulk generation job queued
+        '409':
+          description: No pending admit cards
+  /api/v1/admin/admit-cards/overview:
+    get:
+      summary: Admit card counts, generation jobs, and recent issued/invalidated cards
+      responses:
+        '200':
+          description: Admit card overview
+  /api/v1/admit-cards/verify:
+    post:
+      summary: Verify HMAC-SHA256 signed QR token against authoritative PostgreSQL card status
+      responses:
+        '200':
+          description: Verification outcome (VALID, INVALID, or SUSPENDED_CAPACITY_SHORTFALL)
+        '400':
+          description: Malformed or tampered QR signature
+  /api/v1/candidates/{candidateId}/admit-cards:
+    get:
+      summary: Candidate admit card list, signed QR tokens, and version history (BOLA isolated)
+      responses:
+        '200':
+          description: Active card and history
+  /api/v1/candidates/{candidateId}/admit-cards/{cardId}/download:
+    get:
+      summary: Stream official admit card PDF bytes from MinIO and increment download counter (BOLA isolated)
+      responses:
+        '200':
+          description: application/pdf binary stream
+  /api/v1/admin/scanning/overview:
+    get:
+      summary: List scanning batches, manual review queue, reconciliations, and sheet status counts
+      responses:
+        '200':
+          description: Scanning overview
+  /api/v1/admin/scanning/batches:
+    post:
+      summary: Create resumable scanning upload batch
+      responses:
+        '201':
+          description: Batch created
+  /api/v1/admin/scanning/batches/{batchId}/chunks:
+    post:
+      summary: Upload idempotent chunk for resumable batch (Scenario 7)
+      responses:
+        '200':
+          description: Chunk recorded
+  /api/v1/admin/scanning/batches/{batchId}/resume:
+    get:
+      summary: Inspect received and missing chunk indexes for interrupted batch recovery
+      responses:
+        '200':
+          description: Resume state
+  /api/v1/admin/scanning/batches/{batchId}/sheets:
+    post:
+      summary: Upload sheet image to MinIO with SHA-256 duplicate detection
+      responses:
+        '201':
+          description: Sheet accepted
+        '200':
+          description: DUPLICATE_IGNORED
+  /api/v1/admin/scanning/batches/{batchId}/ingest:
+    post:
+      summary: Enqueue scanning batch for fault-isolated worker ingestion
+      responses:
+        '202':
+          description: Ingest queued
+  /api/v1/admin/scanning/reviews/{reviewId}/resolve:
+    post:
+      summary: Accept (manual keying) or reject an isolated manual review sheet
+      responses:
+        '200':
+          description: Review resolved
+  /api/v1/admin/scanning/attendance:
+    post:
+      summary: Record exam-day PRESENT/ABSENT attendance
+      responses:
+        '200':
+          description: Attendance recorded
+  /api/v1/admin/scanning/reconcile/{shiftCode}:
+    post:
+      summary: Execute 3-way attendance reconciliation cutoff (200 RECONCILED_FINAL or 409 DISCREPANCY_REVIEW)
+      responses:
+        '200':
+          description: RECONCILED_FINAL
+        '409':
+          description: DISCREPANCY_REVIEW
+  /api/v1/admin/scoring/overview:
+    get:
+      summary: List answer keys, scoring jobs, objection counts, and active score counts
+      responses:
+        '200':
+          description: Scoring overview
+  /api/v1/admin/scoring/answer-keys:
+    post:
+      summary: Publish versioned PROVISIONAL or REVISED answer key
+      responses:
+        '201':
+          description: Answer key version created
+  /api/v1/admin/scoring/jobs:
+    post:
+      summary: Queue initial or revised-key re-scoring job
+      responses:
+        '202':
+          description: Scoring job queued
+  /api/v1/admin/scoring/objections/adjudicate:
+    post:
+      summary: Adjudicate objections by upheld question numbers and enqueue exact-once refund events
+      responses:
+        '200':
+          description: Adjudication summary
+  /api/v1/admin/results/overview:
+    get:
+      summary: List result revisions, shift reconciliation gates, and latest merit entries
+      responses:
+        '200':
+          description: Result overview
+  /api/v1/admin/results/gates:
+    post:
+      summary: Update shift reconciliation gate state
+      responses:
+        '200':
+          description: Gate updated
+  /api/v1/admin/results/revisions:
+    post:
+      summary: Draft normalised result revision from score snapshots
+      responses:
+        '201':
+          description: Draft revision created
+  /api/v1/admin/results/revisions/{revisionId}/publish:
+    post:
+      summary: Publish revision (requires RECONCILED_FINAL + clock >= scheduledPublishAt)
+      responses:
+        '200':
+          description: Published
+        '403':
+          description: BEFORE_SCHEDULED_PUBLICATION
+        '409':
+          description: ATTENDANCE_NOT_RECONCILED
+  /api/v1/admin/results/revisions/{revisionId}/rebuild-merit:
+    post:
+      summary: Delete and rebuild merit entries and read models from score history snapshots (Scenario 18)
+      responses:
+        '200':
+          description: Rebuild hash verification result
+  /api/v1/candidates/{candidateId}/result:
+    get:
+      summary: Candidate published result lookup (cache-aside Redis + PostgreSQL authority, BOLA isolated)
+      responses:
+        '200':
+          description: Published result and revision history
+        '404':
+          description: RESULT_NOT_PUBLISHED
+  /api/v1/admin/notifications/overview:
+    get:
+      summary: Delivery state machine counts, 40-department webhooks, and 900k throughput capacity plan
+      responses:
+        '200':
+          description: Notifications overview
+  /api/v1/admin/notifications/simulate-burst:
+    post:
+      summary: Enqueue and dispatch SMS burst with silent drop DLR reconciliation and WhatsApp fallback
+      responses:
+        '200':
+          description: Burst summary
+  /api/v1/admin/notifications/simulate-departments:
+    post:
+      summary: Dispatch result revision v2 webhooks across 40 departments with per-department fault isolation
+      responses:
+        '200':
+          description: Webhook dispatch summary
+  /api/v1/simulators/notification-sim/failures:
+    get:
+      summary: Inspect SMS/WhatsApp/department simulator fault config and send counts
+      responses:
+        '200':
+          description: Simulator state
+    put:
+      summary: Configure rate limits, silent drop %, provider outages, and downDepartments
+      responses:
+        '200':
+          description: Updated fault config

@@ -1,0 +1,38 @@
+{
+  "name": "@pariksha/admit-card-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\""
+  },
+  "dependencies": {
+    "@pariksha/object-storage": "workspace:*",
+    "@aws-sdk/client-s3": "^3.758.0",
+    "@pariksha/contracts": "workspace:*",
+    "@pariksha/database": "workspace:*",
+    "@pariksha/event-utils": "workspace:*",
+    "@pariksha/observability": "workspace:*",
+    "@pariksha/shared-config": "workspace:*",
+    "ioredis": "^5.11.1",
+    "pdfkit": "^0.17.2",
+    "qrcode": "^1.5.4"
+  },
+  "devDependencies": {
+    "@types/pdfkit": "^0.17.3",
+    "@types/qrcode": "^1.5.5"
+  }
+}

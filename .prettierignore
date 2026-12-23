@@ -1,0 +1,8 @@
+node_modules/
+dist/
+build/
+coverage/
+pnpm-lock.yaml
+.vitest-cache/
+playwright-report/
+test-results/

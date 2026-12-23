@@ -1,0 +1,29 @@
+{
+  "name": "@pariksha/scoring-worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./dist/index.js"
+    }
+  },
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\""
+  },
+  "dependencies": {
+    "@pariksha/contracts": "workspace:*",
+    "@pariksha/database": "workspace:*",
+    "@pariksha/event-utils": "workspace:*",
+    "@pariksha/observability": "workspace:*",
+    "@pariksha/shared-config": "workspace:*"
+  }
+}

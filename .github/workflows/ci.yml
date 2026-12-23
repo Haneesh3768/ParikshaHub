@@ -1,0 +1,124 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.26.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: pnpm lint
+      - run: pnpm typecheck
+      - run: pnpm test:unit
+
+  integration:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: pariksha_hub
+          POSTGRES_USER: pariksha_admin
+          POSTGRES_PASSWORD: ci_admin_password
+        ports: ['5433:5432']
+        options: >-
+          --health-cmd "pg_isready -U pariksha_admin -d pariksha_hub"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+      rabbitmq:
+        image: rabbitmq:3.13-management-alpine
+        env:
+          RABBITMQ_DEFAULT_USER: pariksha
+          RABBITMQ_DEFAULT_PASS: ci_rabbit_password
+          RABBITMQ_DEFAULT_VHOST: /pariksha
+        ports: ['5672:5672']
+    steps:
+      - uses: actions/checkout@v4
+      - uses: pnpm/action-setup@v4
+        with:
+          version: 12.26.0
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Initialize schemas and roles
+        env:
+          PGPASSWORD: ci_admin_password
+        run: psql -h localhost -p 5433 -U pariksha_admin -d pariksha_hub -f infrastructure/postgres/init-schemas.sql
+      - name: Start MinIO
+        run: |
+          docker run -d --name ci-minio -p 9000:9000 -p 9001:9001 \
+            -e MINIO_ROOT_USER=pariksha_minio -e MINIO_ROOT_PASSWORD=ci_minio_password \
+            minio/minio:RELEASE.2024-10-13T13-34-11Z server /data --console-address :9001
+          for i in {1..30}; do curl -fsS http://localhost:9000/minio/health/ready && break || sleep 2; done
+      - name: Create test buckets
+        run: |
+          docker run --rm --network host minio/mc:RELEASE.2024-10-08T09-37-26Z sh -c '
+            mc alias set ci http://localhost:9000 pariksha_minio ci_minio_password &&
+            mc mb --ignore-existing ci/pariksha-docs &&
+            mc mb --ignore-existing ci/pariksha-cards &&
+            mc mb --ignore-existing ci/pariksha-sheets
+          '
+      - name: Generate Prisma clients and deploy migrations
+        env:
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: 5433
+          POSTGRES_DB: pariksha_hub
+          POSTGRES_ADMIN_USER: pariksha_admin
+          POSTGRES_ADMIN_PASSWORD: ci_admin_password
+          DATABASE_URL_APPLICATION: postgresql://svc_application:dev_app_change_me@localhost:5433/pariksha_hub?schema=application
+          DATABASE_URL_PAYMENT: postgresql://svc_payment:dev_pay_change_me@localhost:5433/pariksha_hub?schema=payment
+          DATABASE_URL_EXAMINATION: postgresql://svc_examination:dev_exam_change_me@localhost:5433/pariksha_hub?schema=examination
+          DATABASE_URL_ADMIT_CARD: postgresql://svc_admit_card:dev_card_change_me@localhost:5433/pariksha_hub?schema=admit_card
+          DATABASE_URL_SCANNING: postgresql://svc_scanning:dev_scan_change_me@localhost:5433/pariksha_hub?schema=scanning
+          DATABASE_URL_SCORING: postgresql://svc_scoring:dev_score_change_me@localhost:5433/pariksha_hub?schema=scoring
+          DATABASE_URL_RESULT: postgresql://svc_result:dev_result_change_me@localhost:5433/pariksha_hub?schema=result
+          DATABASE_URL_NOTIFICATION: postgresql://svc_notification:dev_notif_change_me@localhost:5433/pariksha_hub?schema=notification
+          MINIO_ROOT_USER: pariksha_minio
+          MINIO_ROOT_PASSWORD: ci_minio_password
+        run: pnpm db:generate && pnpm db:migrate
+      - name: Run integration suite
+        env:
+          NODE_ENV: test
+          POSTGRES_HOST: localhost
+          POSTGRES_PORT: 5433
+          POSTGRES_DB: pariksha_hub
+          POSTGRES_ADMIN_USER: pariksha_admin
+          POSTGRES_ADMIN_PASSWORD: ci_admin_password
+          DATABASE_URL_HEALTH: postgresql://svc_health:dev_health_change_me@localhost:5433/pariksha_hub
+          DATABASE_URL_APPLICATION: postgresql://svc_application:dev_app_change_me@localhost:5433/pariksha_hub?schema=application
+          DATABASE_URL_PAYMENT: postgresql://svc_payment:dev_pay_change_me@localhost:5433/pariksha_hub?schema=payment
+          DATABASE_URL_EXAMINATION: postgresql://svc_examination:dev_exam_change_me@localhost:5433/pariksha_hub?schema=examination
+          DATABASE_URL_ADMIT_CARD: postgresql://svc_admit_card:dev_card_change_me@localhost:5433/pariksha_hub?schema=admit_card
+          DATABASE_URL_SCANNING: postgresql://svc_scanning:dev_scan_change_me@localhost:5433/pariksha_hub?schema=scanning
+          DATABASE_URL_SCORING: postgresql://svc_scoring:dev_score_change_me@localhost:5433/pariksha_hub?schema=scoring
+          DATABASE_URL_RESULT: postgresql://svc_result:dev_result_change_me@localhost:5433/pariksha_hub?schema=result
+          DATABASE_URL_NOTIFICATION: postgresql://svc_notification:dev_notif_change_me@localhost:5433/pariksha_hub?schema=notification
+          REDIS_URL: redis://localhost:6379
+          RABBITMQ_URL: amqp://pariksha:ci_rabbit_password@localhost:5672/%2Fpariksha
+          MINIO_ENDPOINT: http://localhost:9000
+          MINIO_ROOT_USER: pariksha_minio
+          MINIO_ROOT_PASSWORD: ci_minio_password
+          MINIO_BUCKET_DOCS: pariksha-docs
+          MINIO_BUCKET_CARDS: pariksha-cards
+          MINIO_BUCKET_SHEETS: pariksha-sheets
+          ENABLE_DEV_AUTH: 'true'
+        run: pnpm test:integration

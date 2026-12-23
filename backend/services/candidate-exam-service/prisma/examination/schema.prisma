@@ -1,0 +1,227 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../src/generated/prisma-examination"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL_EXAMINATION")
+}
+
+model District {
+  code           String   @id
+  name           String
+  regionOrder    Int      @map("region_order")
+  adjacencyOrder Json     @default("[]") @map("adjacency_order")
+  centres        ExamCentre[]
+
+  @@map("districts")
+}
+
+model ExamCentre {
+  id              String    @id @db.Uuid
+  centreCode      String    @unique @map("centre_code")
+  name            String
+  districtCode    String    @map("district_code")
+  address         String
+  isActive        Boolean   @default(true) @map("is_active")
+  status          String    @default("ACTIVE")
+  cancelledReason String?   @map("cancelled_reason")
+  cancelledAt     DateTime? @map("cancelled_at") @db.Timestamptz
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  district           District              @relation(fields: [districtCode], references: [code])
+  shiftCapacities    CentreShiftCapacity[]
+  allocations        Allocation[]
+  capacityExceptions CapacityException[]
+
+  @@index([districtCode, isActive])
+  @@map("exam_centres")
+}
+
+model ExamShift {
+  id         String   @id @db.Uuid
+  shiftCode  String   @unique @map("shift_code")
+  examDate   DateTime @map("exam_date") @db.Date
+  startTime  String   @map("start_time")
+  endTime    String   @map("end_time")
+  shiftOrder Int      @map("shift_order")
+
+  centreCapacities CentreShiftCapacity[]
+  allocations      Allocation[]
+
+  @@map("exam_shifts")
+}
+
+model CentreShiftCapacity {
+  id                  String @id @db.Uuid
+  centreId            String @map("centre_id") @db.Uuid
+  shiftId             String @map("shift_id") @db.Uuid
+  totalCapacity       Int    @map("total_capacity")
+  accessibleCapacity  Int    @map("accessible_capacity")
+  allocatedGeneral    Int    @default(0) @map("allocated_general")
+  allocatedAccessible Int    @default(0) @map("allocated_accessible")
+
+  centre ExamCentre @relation(fields: [centreId], references: [id], onDelete: Cascade)
+  shift  ExamShift  @relation(fields: [shiftId], references: [id], onDelete: Cascade)
+
+  @@unique([centreId, shiftId])
+  @@map("centre_shift_capacities")
+}
+
+model EligibleCandidate {
+  applicationId           String   @id @map("application_id") @db.Uuid
+  candidateId             String   @unique @map("candidate_id") @db.Uuid
+  applicationNumber       String   @unique @map("application_number")
+  districtPreferences     Json     @map("district_preferences")
+  groundFloorRequired     Boolean  @default(false) @map("ground_floor_required")
+  scribeExtraTimeRequired Boolean  @default(false) @map("scribe_extra_time_required")
+  submittedAt             DateTime @map("submitted_at") @db.Timestamptz
+  isEligible              Boolean  @default(false) @map("is_eligible")
+  updatedAt               DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([isEligible, submittedAt])
+  @@map("eligible_candidates")
+}
+
+model AllocationInputSnapshot {
+  id                     String   @id @db.Uuid
+  runMode                String   @map("run_mode")
+  snapshotHash           String   @unique @map("snapshot_hash")
+  eligibleCandidateCount Int      @map("eligible_candidate_count")
+  capacitySummary        Json     @map("capacity_summary")
+  frozenAt               DateTime @default(now()) @map("frozen_at") @db.Timestamptz
+
+  items AllocationSnapshotItem[]
+  runs  AllocationRun[]
+
+  @@map("allocation_input_snapshots")
+}
+
+model AllocationSnapshotItem {
+  snapshotId          String   @map("snapshot_id") @db.Uuid
+  seqIndex            Int      @map("seq_index")
+  applicationId       String   @map("application_id") @db.Uuid
+  candidateId         String   @map("candidate_id") @db.Uuid
+  applicationNumber   String   @map("application_number")
+  districtPreferences Json     @map("district_preferences")
+  requiresAccessible  Boolean  @map("requires_accessible")
+  submittedAt         DateTime @map("submitted_at") @db.Timestamptz
+  allocationVersion   Int      @default(1) @map("allocation_version")
+
+  snapshot AllocationInputSnapshot @relation(fields: [snapshotId], references: [id], onDelete: Cascade)
+
+  @@id([snapshotId, seqIndex])
+  @@map("allocation_snapshot_items")
+}
+
+model AllocationRun {
+  id                 String    @id @db.Uuid
+  snapshotId         String    @map("snapshot_id") @db.Uuid
+  runMode            String    @map("run_mode")
+  status             String    @default("PENDING")
+  totalCandidates    Int       @map("total_candidates")
+  lastProcessedIndex Int       @default(0) @map("last_processed_index")
+  lastApplicationId  String?   @map("last_application_id") @db.Uuid
+  outputResultHash   String?   @map("output_result_hash")
+  errorMessage       String?   @map("error_message")
+  startedAt          DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  validatedAt        DateTime? @map("validated_at") @db.Timestamptz
+  completedAt        DateTime? @map("completed_at") @db.Timestamptz
+
+  snapshot    AllocationInputSnapshot @relation(fields: [snapshotId], references: [id])
+  allocations Allocation[]
+
+  @@map("allocation_runs")
+}
+
+model Allocation {
+  id                String   @id @db.Uuid
+  runId             String   @map("run_id") @db.Uuid
+  applicationId     String   @map("application_id") @db.Uuid
+  candidateId       String   @map("candidate_id") @db.Uuid
+  centreId          String   @map("centre_id") @db.Uuid
+  shiftId           String   @map("shift_id") @db.Uuid
+  seatNumber        Int      @map("seat_number")
+  allocationVersion Int      @default(1) @map("allocation_version")
+  isAccessibleSeat  Boolean  @default(false) @map("is_accessible_seat")
+  status            String   @default("ACTIVE")
+  allocatedAt       DateTime @default(now()) @map("allocated_at") @db.Timestamptz
+
+  run    AllocationRun @relation(fields: [runId], references: [id])
+  centre ExamCentre    @relation(fields: [centreId], references: [id])
+  shift  ExamShift     @relation(fields: [shiftId], references: [id])
+
+  @@unique([applicationId, allocationVersion])
+  @@index([candidateId, status])
+  @@index([centreId, shiftId, status])
+  @@map("allocations")
+}
+
+model CapacityException {
+  id                  String    @id @db.Uuid
+  cancelledCentreId   String    @map("cancelled_centre_id") @db.Uuid
+  affectedTotal       Int       @map("affected_total")
+  affectedAccessible  Int       @map("affected_accessible")
+  availableTotal      Int       @map("available_total")
+  availableAccessible Int       @map("available_accessible")
+  shortfallTotal      Int       @map("shortfall_total")
+  shortfallAccessible Int       @map("shortfall_accessible")
+  resolutionStatus    String    @default("OPEN") @map("resolution_status")
+  details             Json
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  resolvedAt          DateTime? @map("resolved_at") @db.Timestamptz
+
+  cancelledCentre ExamCentre @relation(fields: [cancelledCentreId], references: [id])
+
+  @@map("capacity_exceptions")
+}
+
+model OutboxEvent {
+  id             String    @id @db.Uuid
+  aggregateType  String    @map("aggregate_type")
+  aggregateId    String    @map("aggregate_id")
+  eventType      String    @map("event_type")
+  schemaVersion  Int       @default(1) @map("schema_version")
+  idempotencyKey String    @map("idempotency_key")
+  correlationId  String    @map("correlation_id")
+  traceId        String    @map("trace_id")
+  producer       String
+  payload        Json
+  status         String    @default("PENDING")
+  retryCount     Int       @default(0) @map("retry_count")
+  lastError      String?   @map("last_error")
+  nextAttemptAt  DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  publishedAt    DateTime? @map("published_at") @db.Timestamptz
+
+  @@unique([eventType, idempotencyKey])
+  @@map("outbox_events")
+}
+
+model ProcessedEvent {
+  eventId       String   @map("event_id") @db.Uuid
+  consumerGroup String   @map("consumer_group")
+  eventType     String   @map("event_type")
+  processedAt   DateTime @default(now()) @map("processed_at") @db.Timestamptz
+
+  @@id([eventId, consumerGroup])
+  @@map("processed_events")
+}
+
+model AuditLog {
+  id            BigInt   @id @default(autoincrement())
+  actorId       String   @map("actor_id")
+  actorRole     String   @map("actor_role")
+  action        String
+  targetType    String   @map("target_type")
+  targetId      String   @map("target_id")
+  beforeDigest  Json?    @map("before_digest")
+  afterDigest   Json?    @map("after_digest")
+  reason        String?
+  correlationId String   @map("correlation_id")
+  traceId       String   @map("trace_id")
+  occurredAt    DateTime @default(now()) @map("occurred_at") @db.Timestamptz
+
+  @@map("audit_logs")
+}

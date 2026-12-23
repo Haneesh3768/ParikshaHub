@@ -1,0 +1,164 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../src/generated/prisma-scanning"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL_SCANNING")
+}
+
+model AttendanceRecord {
+  id            String   @id @db.Uuid
+  applicationId String   @unique @map("application_id") @db.Uuid
+  candidateId   String   @map("candidate_id") @db.Uuid
+  centreCode    String   @map("centre_code")
+  shiftCode     String   @map("shift_code")
+  status        String
+  source        String   @default("QR_GATE")
+  recordedAt    DateTime @default(now()) @map("recorded_at") @db.Timestamptz
+  updatedAt     DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([shiftCode, status])
+  @@map("attendance_records")
+}
+
+model ShiftReconciliation {
+  shiftCode      String    @id @map("shift_code")
+  allocatedCount Int       @default(0) @map("allocated_count")
+  presentCount   Int       @default(0) @map("present_count")
+  absentCount    Int       @default(0) @map("absent_count")
+  sheetCount     Int       @default(0) @map("sheet_count")
+  mismatchCount  Int       @default(0) @map("mismatch_count")
+  state          String    @default("PENDING_CUTOFF")
+  notes          Json      @default("[]")
+  cutoffAt       DateTime? @map("cutoff_at") @db.Timestamptz
+  finalizedAt    DateTime? @map("finalized_at") @db.Timestamptz
+  finalizedBy    String?   @map("finalized_by")
+
+  @@map("shift_reconciliations")
+}
+
+model ScanningBatch {
+  id             String    @id @db.Uuid
+  batchCode      String    @unique @map("batch_code")
+  centreCode     String    @map("centre_code")
+  shiftCode      String    @map("shift_code")
+  expectedSheets Int       @map("expected_sheets")
+  totalChunks    Int       @map("total_chunks")
+  receivedChunks Int       @default(0) @map("received_chunks")
+  status         String    @default("UPLOADING")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  completedAt    DateTime? @map("completed_at") @db.Timestamptz
+
+  chunks ScanningBatchChunk[]
+  sheets AnswerSheet[]
+
+  @@map("scanning_batches")
+}
+
+model ScanningBatchChunk {
+  batchId    String   @map("batch_id") @db.Uuid
+  chunkIndex Int      @map("chunk_index")
+  sha256     String
+  sizeBytes  Int      @map("size_bytes")
+  objectKey  String   @map("object_key")
+  uploadedAt DateTime @default(now()) @map("uploaded_at") @db.Timestamptz
+
+  batch ScanningBatch @relation(fields: [batchId], references: [id], onDelete: Cascade)
+
+  @@id([batchId, chunkIndex])
+  @@map("scanning_batch_chunks")
+}
+
+model AnswerSheet {
+  id             String    @id @db.Uuid
+  batchId        String    @map("batch_id") @db.Uuid
+  sheetCode      String    @unique @map("sheet_code")
+  applicationId  String    @map("application_id") @db.Uuid
+  candidateId    String    @map("candidate_id") @db.Uuid
+  shiftCode      String    @map("shift_code")
+  imageObjectKey String    @map("image_object_key")
+  imageSha256    String    @unique @map("image_sha256")
+  mimeType       String    @map("mime_type")
+  status         String    @default("PENDING_INGEST")
+  responsesJson  Json?     @map("responses_json")
+  omrConfidence  Float?    @map("omr_confidence")
+  errorReason    String?   @map("error_reason")
+  ingestedAt     DateTime? @map("ingested_at") @db.Timestamptz
+
+  batch        ScanningBatch     @relation(fields: [batchId], references: [id], onDelete: Cascade)
+  manualReview ManualReviewItem?
+
+  @@index([applicationId])
+  @@index([shiftCode, status])
+  @@map("answer_sheets")
+}
+
+model ManualReviewItem {
+  id                    String    @id @db.Uuid
+  sheetId               String    @unique @map("sheet_id") @db.Uuid
+  batchId               String    @map("batch_id") @db.Uuid
+  reason                String
+  details               String
+  status                String    @default("OPEN")
+  resolvedBy            String?   @map("resolved_by")
+  resolutionNote        String?   @map("resolution_note")
+  resolvedResponsesJson Json?     @map("resolved_responses_json")
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  resolvedAt            DateTime? @map("resolved_at") @db.Timestamptz
+
+  sheet AnswerSheet @relation(fields: [sheetId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@map("manual_review_items")
+}
+
+model OutboxEvent {
+  id             String    @id @db.Uuid
+  aggregateType  String    @map("aggregate_type")
+  aggregateId    String    @map("aggregate_id")
+  eventType      String    @map("event_type")
+  schemaVersion  Int       @default(1) @map("schema_version")
+  idempotencyKey String    @map("idempotency_key")
+  correlationId  String    @map("correlation_id")
+  traceId        String    @map("trace_id")
+  producer       String
+  payload        Json
+  status         String    @default("PENDING")
+  retryCount     Int       @default(0) @map("retry_count")
+  lastError      String?   @map("last_error")
+  nextAttemptAt  DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  publishedAt    DateTime? @map("published_at") @db.Timestamptz
+
+  @@unique([eventType, idempotencyKey])
+  @@map("outbox_events")
+}
+
+model ProcessedEvent {
+  eventId       String   @map("event_id") @db.Uuid
+  consumerGroup String   @map("consumer_group")
+  eventType     String   @map("event_type")
+  processedAt   DateTime @default(now()) @map("processed_at") @db.Timestamptz
+
+  @@id([eventId, consumerGroup])
+  @@map("processed_events")
+}
+
+model AuditLog {
+  id            BigInt   @id @default(autoincrement())
+  actorId       String   @map("actor_id")
+  actorRole     String   @map("actor_role")
+  action        String
+  targetType    String   @map("target_type")
+  targetId      String   @map("target_id")
+  beforeDigest  Json?    @map("before_digest")
+  afterDigest   Json?    @map("after_digest")
+  reason        String?
+  correlationId String   @map("correlation_id")
+  traceId       String   @map("trace_id")
+  occurredAt    DateTime @default(now()) @map("occurred_at") @db.Timestamptz
+
+  @@map("audit_logs")
+}

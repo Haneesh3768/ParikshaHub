@@ -1,0 +1,48 @@
+{
+  "id": null,
+  "uid": "pariksha-system-overview",
+  "title": "ParikshaHub — Gateway & System Overview",
+  "tags": ["pariksha-hub", "observability"],
+  "timezone": "browser",
+  "schemaVersion": 39,
+  "version": 1,
+  "refresh": "10s",
+  "panels": [
+    {
+      "id": 1,
+      "type": "stat",
+      "title": "Gateway HTTP Requests Total",
+      "gridPos": { "x": 0, "y": 0, "w": 8, "h": 6 },
+      "targets": [
+        {
+          "expr": "sum(pariksha_http_requests_total)",
+          "legendFormat": "Total Requests"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "type": "timeseries",
+      "title": "HTTP Request Latency p95 (seconds)",
+      "gridPos": { "x": 8, "y": 0, "w": 16, "h": 6 },
+      "targets": [
+        {
+          "expr": "histogram_quantile(0.95, sum(rate(pariksha_http_request_duration_seconds_bucket[1m])) by (le, route))",
+          "legendFormat": "p95 {{route}}"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "type": "timeseries",
+      "title": "Outbox & Event Processing Rate",
+      "gridPos": { "x": 0, "y": 6, "w": 24, "h": 6 },
+      "targets": [
+        {
+          "expr": "sum(rate(pariksha_events_processed_total[1m])) by (event_type, outcome)",
+          "legendFormat": "{{event_type}} ({{outcome}})"
+        }
+      ]
+    }
+  ]
+}

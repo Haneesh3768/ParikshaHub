@@ -1,0 +1,171 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../src/generated/prisma-scoring"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL_SCORING")
+}
+
+model AnswerKeyVersion {
+  id          String    @id @db.Uuid
+  shiftCode   String    @map("shift_code")
+  version     Int
+  keyType     String    @map("key_type")
+  entriesJson Json      @map("entries_json")
+  notes       String?
+  publishedBy String    @map("published_by")
+  publishedAt DateTime  @default(now()) @map("published_at") @db.Timestamptz
+
+  scores   CandidateScore[]
+  jobs     ScoringJob[]
+
+  @@unique([shiftCode, version])
+  @@map("answer_key_versions")
+}
+
+model SheetProjection {
+  sheetId          String    @id @map("sheet_id") @db.Uuid
+  seqIndex         BigInt    @default(autoincrement()) @map("seq_index")
+  sheetCode        String    @unique @map("sheet_code")
+  applicationId    String    @unique @map("application_id") @db.Uuid
+  candidateId      String    @map("candidate_id") @db.Uuid
+  shiftCode        String    @map("shift_code")
+  imageObjectKey   String    @map("image_object_key")
+  imageSha256      String    @unique @map("image_sha256")
+  responsesJson    Json      @map("responses_json")
+  attendanceStatus String    @default("UNKNOWN") @map("attendance_status")
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  @@index([shiftCode, seqIndex])
+  @@map("sheet_projections")
+}
+
+model AttendanceProjection {
+  applicationId String   @id @map("application_id") @db.Uuid
+  status        String
+  updatedAt     DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  @@map("attendance_projections")
+}
+
+model CandidateScore {
+  id                String   @id @db.Uuid
+  applicationId     String   @map("application_id") @db.Uuid
+  candidateId       String   @map("candidate_id") @db.Uuid
+  sheetId           String   @map("sheet_id") @db.Uuid
+  sheetSha256       String   @map("sheet_sha256")
+  shiftCode         String   @map("shift_code")
+  answerKeyId       String   @map("answer_key_id") @db.Uuid
+  answerKeyVersion  Int      @map("answer_key_version")
+  scoringVersion    Int      @map("scoring_version")
+  quarterPoints     Int      @map("quarter_points")
+  rawScore          Decimal  @map("raw_score") @db.Decimal(6, 2)
+  correctCount      Int      @map("correct_count")
+  incorrectCount    Int      @map("incorrect_count")
+  blankCount        Int      @map("blank_count")
+  droppedCount      Int      @map("dropped_count")
+  status            String   @default("SCORED")
+  isActive          Boolean  @default(true) @map("is_active")
+  scoredAt          DateTime @default(now()) @map("scored_at") @db.Timestamptz
+
+  answerKey AnswerKeyVersion @relation(fields: [answerKeyId], references: [id])
+
+  @@unique([applicationId, answerKeyVersion, scoringVersion])
+  @@index([shiftCode, isActive, status])
+  @@index([applicationId, isActive])
+  @@map("candidate_scores")
+}
+
+model Objection {
+  id             String    @id @db.Uuid
+  applicationId  String    @map("application_id") @db.Uuid
+  candidateId    String    @map("candidate_id") @db.Uuid
+  shiftCode      String    @map("shift_code")
+  questionNumber Int       @map("question_number")
+  claimedOption  String?   @map("claimed_option")
+  rationale      String
+  feePaise       Int       @default(5000) @map("fee_paise")
+  status         String    @default("SUBMITTED")
+  decisionNote   String?   @map("decision_note")
+  refundStatus   String    @default("NONE") @map("refund_status")
+  idempotencyKey String    @unique @map("idempotency_key")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  adjudicatedAt  DateTime? @map("adjudicated_at") @db.Timestamptz
+
+  @@index([shiftCode, status])
+  @@index([status, refundStatus])
+  @@map("objections")
+}
+
+model ScoringJob {
+  id                 String    @id @db.Uuid
+  shiftCode          String    @map("shift_code")
+  answerKeyId        String    @map("answer_key_id") @db.Uuid
+  answerKeyVersion   Int       @map("answer_key_version")
+  scoringVersion     Int       @map("scoring_version")
+  jobMode            String    @map("job_mode")
+  status             String    @default("PENDING")
+  totalSheets        Int       @map("total_sheets")
+  lastSeqCursor      BigInt    @default(0) @map("last_seq_cursor")
+  processedCount     Int       @default(0) @map("processed_count")
+  flaggedAbsentCount Int       @default(0) @map("flagged_absent_count")
+  outputHash         String?   @map("output_hash")
+  errorMessage       String?   @map("error_message")
+  startedAt          DateTime  @default(now()) @map("started_at") @db.Timestamptz
+  completedAt        DateTime? @map("completed_at") @db.Timestamptz
+
+  answerKey AnswerKeyVersion @relation(fields: [answerKeyId], references: [id])
+
+  @@map("scoring_jobs")
+}
+
+model OutboxEvent {
+  id             String    @id @db.Uuid
+  aggregateType  String    @map("aggregate_type")
+  aggregateId    String    @map("aggregate_id")
+  eventType      String    @map("event_type")
+  schemaVersion  Int       @default(1) @map("schema_version")
+  idempotencyKey String    @map("idempotency_key")
+  correlationId  String    @map("correlation_id")
+  traceId        String    @map("trace_id")
+  producer       String
+  payload        Json
+  status         String    @default("PENDING")
+  retryCount     Int       @default(0) @map("retry_count")
+  lastError      String?   @map("last_error")
+  nextAttemptAt  DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  publishedAt    DateTime? @map("published_at") @db.Timestamptz
+
+  @@unique([eventType, idempotencyKey])
+  @@map("outbox_events")
+}
+
+model ProcessedEvent {
+  eventId       String   @map("event_id") @db.Uuid
+  consumerGroup String   @map("consumer_group")
+  eventType     String   @map("event_type")
+  processedAt   DateTime @default(now()) @map("processed_at") @db.Timestamptz
+
+  @@id([eventId, consumerGroup])
+  @@map("processed_events")
+}
+
+model AuditLog {
+  id            BigInt   @id @default(autoincrement())
+  actorId       String   @map("actor_id")
+  actorRole     String   @map("actor_role")
+  action        String
+  targetType    String   @map("target_type")
+  targetId      String   @map("target_id")
+  beforeDigest  Json?    @map("before_digest")
+  afterDigest   Json?    @map("after_digest")
+  reason        String?
+  correlationId String   @map("correlation_id")
+  traceId       String   @map("trace_id")
+  occurredAt    DateTime @default(now()) @map("occurred_at") @db.Timestamptz
+
+  @@map("audit_logs")
+}

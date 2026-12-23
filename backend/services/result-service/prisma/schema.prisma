@@ -1,0 +1,164 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../src/generated/prisma-result"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL_RESULT")
+}
+
+model NormalisationRule {
+  id         String   @id @db.Uuid
+  version    Int      @unique
+  method     String   @default("Z_SCORE_SHIFT")
+  targetMean Float    @default(50) @map("target_mean")
+  targetStd  Float    @default(10) @map("target_std")
+  notes      String?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz
+
+  revisions ResultRevision[]
+
+  @@map("normalisation_rules")
+}
+
+model ShiftReconciliationGate {
+  shiftCode   String    @id @map("shift_code")
+  state       String    @default("PENDING_CUTOFF")
+  finalizedAt DateTime? @map("finalized_at") @db.Timestamptz
+
+  @@map("shift_reconciliation_gates")
+}
+
+model ScoreHistorySnapshot {
+  id               String   @id @db.Uuid
+  revisionId       String   @map("revision_id") @db.Uuid
+  applicationId    String   @map("application_id") @db.Uuid
+  candidateId      String   @map("candidate_id") @db.Uuid
+  applicationNo    String   @map("application_no")
+  shiftCode        String   @map("shift_code")
+  departmentCode   String   @default("DEPT-01") @map("department_code")
+  rawScore         Decimal  @map("raw_score") @db.Decimal(6, 2)
+  incorrectCount   Int      @map("incorrect_count")
+  answerKeyVersion Int      @map("answer_key_version")
+  submittedAt      DateTime @map("submitted_at") @db.Timestamptz
+
+  revision ResultRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+
+  @@unique([revisionId, applicationId])
+  @@map("score_history_snapshots")
+}
+
+model ResultRevision {
+  id                  String    @id @db.Uuid
+  revisionNumber      Int       @unique @map("revision_number")
+  normalisationRuleId String    @map("normalisation_rule_id") @db.Uuid
+  normalisationVer    Int       @map("normalisation_ver")
+  status              String    @default("DRAFT")
+  scheduledPublishAt  DateTime? @map("scheduled_publish_at") @db.Timestamptz
+  publishedAt         DateTime? @map("published_at") @db.Timestamptz
+  meritHash           String?   @map("merit_hash")
+  shiftStatsJson      Json      @default("{}") @map("shift_stats_json")
+  totalCandidates     Int       @default(0) @map("total_candidates")
+  notes               String?
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz
+
+  rule       NormalisationRule      @relation(fields: [normalisationRuleId], references: [id])
+  snapshots  ScoreHistorySnapshot[]
+  meritRows  MeritEntry[]
+  readModels ResultReadModel[]
+
+  @@map("result_revisions")
+}
+
+model MeritEntry {
+  revisionId       String  @map("revision_id") @db.Uuid
+  rank             Int
+  applicationId    String  @map("application_id") @db.Uuid
+  candidateId      String  @map("candidate_id") @db.Uuid
+  applicationNo    String  @map("application_no")
+  shiftCode        String  @map("shift_code")
+  departmentCode   String  @map("department_code")
+  rawScore         Decimal @map("raw_score") @db.Decimal(6, 2)
+  normalisedScore  Decimal @map("normalised_score") @db.Decimal(8, 4)
+  answerKeyVersion Int     @map("answer_key_version")
+  normalisationVer Int     @map("normalisation_ver")
+
+  revision ResultRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+
+  @@id([revisionId, rank])
+  @@unique([revisionId, applicationId])
+  @@map("merit_entries")
+}
+
+model ResultReadModel {
+  applicationId    String   @map("application_id") @db.Uuid
+  revisionId       String   @map("revision_id") @db.Uuid
+  revisionNumber   Int      @map("revision_number")
+  candidateId      String   @map("candidate_id") @db.Uuid
+  applicationNo    String   @map("application_no")
+  shiftCode        String   @map("shift_code")
+  departmentCode   String   @map("department_code")
+  rank             Int
+  rawScore         Decimal  @map("raw_score") @db.Decimal(6, 2)
+  normalisedScore  Decimal  @map("normalised_score") @db.Decimal(8, 4)
+  answerKeyVersion Int      @map("answer_key_version")
+  normalisationVer Int      @map("normalisation_ver")
+  isLatestVisible  Boolean  @default(false) @map("is_latest_visible")
+  updatedAt        DateTime @default(now()) @map("updated_at") @db.Timestamptz
+
+  revision ResultRevision @relation(fields: [revisionId], references: [id], onDelete: Cascade)
+
+  @@id([revisionId, applicationId])
+  @@index([candidateId, isLatestVisible])
+  @@map("result_read_models")
+}
+
+model OutboxEvent {
+  id             String    @id @db.Uuid
+  aggregateType  String    @map("aggregate_type")
+  aggregateId    String    @map("aggregate_id")
+  eventType      String    @map("event_type")
+  schemaVersion  Int       @default(1) @map("schema_version")
+  idempotencyKey String    @map("idempotency_key")
+  correlationId  String    @map("correlation_id")
+  traceId        String    @map("trace_id")
+  producer       String
+  payload        Json
+  status         String    @default("PENDING")
+  retryCount     Int       @default(0) @map("retry_count")
+  lastError      String?   @map("last_error")
+  nextAttemptAt  DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  publishedAt    DateTime? @map("published_at") @db.Timestamptz
+
+  @@unique([eventType, idempotencyKey])
+  @@map("outbox_events")
+}
+
+model ProcessedEvent {
+  eventId       String   @map("event_id") @db.Uuid
+  consumerGroup String   @map("consumer_group")
+  eventType     String   @map("event_type")
+  processedAt   DateTime @default(now()) @map("processed_at") @db.Timestamptz
+
+  @@id([eventId, consumerGroup])
+  @@map("processed_events")
+}
+
+model AuditLog {
+  id            BigInt   @id @default(autoincrement())
+  actorId       String   @map("actor_id")
+  actorRole     String   @map("actor_role")
+  action        String
+  targetType    String   @map("target_type")
+  targetId      String   @map("target_id")
+  beforeDigest  Json?    @map("before_digest")
+  afterDigest   Json?    @map("after_digest")
+  reason        String?
+  correlationId String   @map("correlation_id")
+  traceId       String   @map("trace_id")
+  occurredAt    DateTime @default(now()) @map("occurred_at") @db.Timestamptz
+
+  @@map("audit_logs")
+}

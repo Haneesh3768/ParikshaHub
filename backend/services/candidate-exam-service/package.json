@@ -1,0 +1,42 @@
+{
+  "name": "@pariksha/candidate-exam-service",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "main": "./dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "start": "node dist/index.js",
+    "build": "tsc -p tsconfig.json && node -e \"require('fs').cpSync('src/generated', 'dist/generated', { recursive: true })\"",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "prisma:generate": "node ../../../scripts/run-prisma.mjs generate --schema=prisma/application/schema.prisma && node ../../../scripts/run-prisma.mjs generate --schema=prisma/examination/schema.prisma && node ../../../scripts/run-prisma.mjs generate --schema=prisma/admit-card/schema.prisma",
+    "prisma:generate:card": "node ../../../scripts/run-prisma.mjs generate --schema=prisma/admit-card/schema.prisma",
+    "prisma:deploy": "node ../../../scripts/run-prisma.mjs migrate deploy --schema=prisma/application/schema.prisma && node ../../../scripts/run-prisma.mjs migrate deploy --schema=prisma/examination/schema.prisma && node ../../../scripts/run-prisma.mjs migrate deploy --schema=prisma/admit-card/schema.prisma",
+    "prisma:deploy:card": "node ../../../scripts/run-prisma.mjs migrate deploy --schema=prisma/admit-card/schema.prisma",
+    "clean": "node -e \"require('fs').rmSync('dist', { recursive: true, force: true })\""
+  },
+  "dependencies": {
+    "@pariksha/allocation-domain": "workspace:*",
+    "@pariksha/object-storage": "workspace:*",
+    "@aws-sdk/client-s3": "^3.758.0",
+    "@aws-sdk/s3-request-presigner": "^3.758.0",
+    "@pariksha/contracts": "workspace:*",
+    "@pariksha/database": "workspace:*",
+    "@pariksha/event-utils": "workspace:*",
+    "@pariksha/observability": "workspace:*",
+    "@pariksha/shared-config": "workspace:*",
+    "@prisma/client": "^6.4.1",
+    "cors": "^2.8.5",
+    "express": "^4.21.2",
+    "ioredis": "^5.11.1",
+    "jose": "^5.9.6",
+    "multer": "^2.5.0",
+    "zod": "^3.24.2"
+  },
+  "devDependencies": {
+    "@types/cors": "^2.8.17",
+    "@types/express": "^4.17.21",
+    "@types/multer": "^1.4.12",
+    "prisma": "^6.4.1"
+  }
+}

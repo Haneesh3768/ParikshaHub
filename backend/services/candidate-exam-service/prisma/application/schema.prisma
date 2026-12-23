@@ -1,0 +1,135 @@
+generator client {
+  provider = "prisma-client-js"
+  output   = "../../src/generated/prisma-application"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL_APPLICATION")
+}
+
+model Candidate {
+  id           String   @id @db.Uuid
+  email        String   @unique
+  phone        String   @unique
+  passwordHash String   @map("password_hash")
+  role         String   @default("CANDIDATE")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  profile      CandidateProfile?
+  documents    CandidateDocument[]
+  applications Application[]
+
+  @@map("candidates")
+}
+
+model CandidateProfile {
+  id                 String   @id @db.Uuid
+  candidateId        String   @unique @map("candidate_id") @db.Uuid
+  fullName           String   @map("full_name")
+  dob                DateTime @db.Date
+  gender             String
+  category           String
+  isPwd              Boolean  @default(false) @map("is_pwd")
+  accessibilityNeeds Json     @default("{}") @map("accessibility_needs")
+  photoObjectKey     String?  @map("photo_object_key")
+  photoSha256        String?  @map("photo_sha256")
+  photoVersion       Int      @default(0) @map("photo_version")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz
+
+  candidate Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@map("candidate_profiles")
+}
+
+model CandidateDocument {
+  id          String   @id @db.Uuid
+  candidateId String   @map("candidate_id") @db.Uuid
+  docType     String   @map("doc_type")
+  objectKey   String   @map("object_key")
+  contentType String   @map("content_type")
+  sha256      String
+  sizeBytes   Int      @map("size_bytes")
+  uploadedAt  DateTime @default(now()) @map("uploaded_at") @db.Timestamptz
+
+  candidate Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@unique([candidateId, docType])
+  @@map("candidate_documents")
+}
+
+model Application {
+  id                    String    @id @db.Uuid
+  candidateId           String    @map("candidate_id") @db.Uuid
+  examCycleId           String    @default("REC-2026-01") @map("exam_cycle_id")
+  applicationNumber     String    @unique @map("application_number")
+  districtPreferences   Json      @map("district_preferences")
+  departmentPreferences Json      @map("department_preferences")
+  accessibilitySnapshot Json      @map("accessibility_snapshot")
+  feeCategory           String    @map("fee_category")
+  feeWaiverApplied      Boolean   @default(false) @map("fee_waiver_applied")
+  calculatedFeePaise    Int       @map("calculated_fee_paise")
+  status                String    @default("DRAFT")
+  submittedAt           DateTime? @map("submitted_at") @db.Timestamptz
+  paymentIntentId       String?   @map("payment_intent_id") @db.Uuid
+  paymentConfirmedAt    DateTime? @map("payment_confirmed_at") @db.Timestamptz
+  createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  updatedAt             DateTime  @updatedAt @map("updated_at") @db.Timestamptz
+
+  candidate Candidate @relation(fields: [candidateId], references: [id], onDelete: Cascade)
+
+  @@unique([candidateId, examCycleId])
+  @@index([status, submittedAt])
+  @@map("applications")
+}
+
+model OutboxEvent {
+  id             String    @id @db.Uuid
+  aggregateType  String    @map("aggregate_type")
+  aggregateId    String    @map("aggregate_id")
+  eventType      String    @map("event_type")
+  schemaVersion  Int       @default(1) @map("schema_version")
+  idempotencyKey String    @map("idempotency_key")
+  correlationId  String    @map("correlation_id")
+  traceId        String    @map("trace_id")
+  producer       String
+  payload        Json
+  status         String    @default("PENDING")
+  retryCount     Int       @default(0) @map("retry_count")
+  lastError      String?   @map("last_error")
+  nextAttemptAt  DateTime  @default(now()) @map("next_attempt_at") @db.Timestamptz
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz
+  publishedAt    DateTime? @map("published_at") @db.Timestamptz
+
+  @@unique([eventType, idempotencyKey])
+  @@map("outbox_events")
+}
+
+model ProcessedEvent {
+  eventId       String   @map("event_id") @db.Uuid
+  consumerGroup String   @map("consumer_group")
+  eventType     String   @map("event_type")
+  processedAt   DateTime @default(now()) @map("processed_at") @db.Timestamptz
+
+  @@id([eventId, consumerGroup])
+  @@map("processed_events")
+}
+
+model AuditLog {
+  id            BigInt   @id @default(autoincrement())
+  actorId       String   @map("actor_id")
+  actorRole     String   @map("actor_role")
+  action        String
+  targetType    String   @map("target_type")
+  targetId      String   @map("target_id")
+  beforeDigest  Json?    @map("before_digest")
+  afterDigest   Json?    @map("after_digest")
+  reason        String?
+  correlationId String   @map("correlation_id")
+  traceId       String   @map("trace_id")
+  occurredAt    DateTime @default(now()) @map("occurred_at") @db.Timestamptz
+
+  @@map("audit_logs")
+}
