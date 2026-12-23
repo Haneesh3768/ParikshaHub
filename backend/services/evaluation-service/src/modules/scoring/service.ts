@@ -175,8 +175,8 @@ export class ScoringService {
     const out = await withTransaction(this.pool, async (client) => {
       const keyRes = input.answerKeyId
         ? await client.query<{ id: string; version: number }>(
-            `SELECT id, version FROM scoring.answer_key_versions WHERE id = $1::uuid`,
-            [input.answerKeyId],
+            `SELECT id, version FROM scoring.answer_key_versions WHERE id = $1::uuid AND shift_code = $2`,
+            [input.answerKeyId, input.shiftCode],
           )
         : await client.query<{ id: string; version: number }>(
             `SELECT id, version FROM scoring.answer_key_versions
@@ -206,6 +206,7 @@ export class ScoringService {
         );
       }
 
+      await client.query(`SELECT pg_advisory_xact_lock(7106001)`);
       const verRes = await client.query<{ max_ver: number }>(
         `SELECT COALESCE(MAX(scoring_version), 0)::int AS max_ver FROM scoring.scoring_jobs WHERE shift_code = $1`,
         [input.shiftCode],

@@ -32,6 +32,7 @@ export function createPgPool(connectionString: string, maxConnections: number = 
     connectionTimeoutMillis: 5_000,
     statement_timeout: 60_000,
     idle_in_transaction_session_timeout: 60_000,
+    lock_timeout: 15_000,
   });
   pool.on('error', (error) => {
     process.emitWarning(`PostgreSQL pool idle client error: ${error.message}`);

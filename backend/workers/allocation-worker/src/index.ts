@@ -1,3 +1,5 @@
+import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { checkPostgresHealth, createPgPool } from '@pariksha/database';
 import { IdempotentConsumer, OutboxRelay, RabbitMqClient } from '@pariksha/event-utils';
 import { createLogger, createServiceMetrics, startMetricsServer } from '@pariksha/observability';
@@ -52,11 +54,17 @@ async function bootstrap(): Promise<void> {
   outboxRelay.startPolling(500);
   logger.info({ batchSize: env.ALLOCATION_BATCH_SIZE }, 'ParikshaHub allocation-worker ready');
 
+  let shuttingDown = false;
   const shutdown = async (): Promise<void> => {
-    outboxRelay.stop();
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const forceTimer = setTimeout(() => process.exit(1), 15_000);
+    forceTimer.unref?.();
+    await outboxRelay.stop();
     await consumer.stop();
     await new Promise<void>((resolve) => metricsServer.close(() => resolve()));
     await Promise.allSettled([pool.end(), rmq.close()]);
+    clearTimeout(forceTimer);
     process.exit(0);
   };
 
@@ -65,8 +73,8 @@ async function bootstrap(): Promise<void> {
 }
 
 const isMain =
-  process.argv[1] &&
-  import.meta.url.endsWith(process.argv[1].replace(/\\/g, '/').split('/').pop()!);
+  Boolean(process.argv[1]) &&
+  import.meta.url === pathToFileURL(path.resolve(process.argv[1]!)).href;
 if (isMain && !process.env.VITEST) {
   void bootstrap();
 }

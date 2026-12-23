@@ -1,5 +1,4 @@
 import crypto from 'node:crypto';
-import cors from 'cors';
 import express, { type Express } from 'express';
 import { z } from 'zod';
 import type { Logger } from '@pariksha/observability';
@@ -28,10 +27,20 @@ export interface SentMessageRecord {
   dlrStatus: 'DELIVERED' | 'UNKNOWN_SILENT_DROP';
 }
 
-export function createNotificationSimApp(deps: { logger: Logger }): Express {
+const MessageSendSchema = z.object({
+  idempotencyKey: z.string().min(1).max(200),
+  recipient: z.string().min(1).max(200),
+  body: z.string().max(2000).optional(),
+});
+
+const MAX_SIM_RECORDS = 10_000;
+
+export function createNotificationSimApp(deps: { logger: Logger; nodeEnv?: string }): Express {
+  if ((deps.nodeEnv ?? process.env.NODE_ENV) === 'production') {
+    throw new Error('notification-sim must never run in production.');
+  }
   const app = express();
   app.disable('x-powered-by');
-  app.use(cors());
   app.use(express.json({ limit: '1mb' }));
 
   let config: NotificationSimFaultConfig = {
@@ -103,17 +112,15 @@ export function createNotificationSimApp(deps: { logger: Logger }): Express {
       return;
     }
 
-    const { idempotencyKey, recipient } = req.body as {
-      idempotencyKey?: string;
-      recipient?: string;
-      body?: string;
-    };
-    if (!idempotencyKey || !recipient) {
+    const parsedBody = MessageSendSchema.safeParse(req.body);
+    if (!parsedBody.success) {
       res.status(400).json({ error: 'MISSING_FIELDS' });
       return;
     }
+    const { idempotencyKey, recipient } = parsedBody.data;
+    const mapKey = `SMS:${idempotencyKey}`;
 
-    const existing = messagesByKey.get(idempotencyKey);
+    const existing = messagesByKey.get(mapKey);
     if (existing) {
       res.status(202).json({
         providerMessageId: existing.providerMessageId,
@@ -126,7 +133,7 @@ export function createNotificationSimApp(deps: { logger: Logger }): Express {
     smsCountInWindow += 1;
     // Deterministic hash-based silent drop rate (exact reproducibility!)
     const hashByte = crypto.createHash('sha256').update(idempotencyKey).digest()[0] ?? 0;
-    const dropped = hashByte / 255 < config.smsSilentDropRate;
+    const dropped = hashByte / 256 < config.smsSilentDropRate;
     const providerMessageId = `sms_${crypto.randomUUID().slice(0, 12)}`;
 
     const rec: SentMessageRecord = {
@@ -136,7 +143,11 @@ export function createNotificationSimApp(deps: { logger: Logger }): Express {
       recipient,
       dlrStatus: dropped ? 'UNKNOWN_SILENT_DROP' : 'DELIVERED',
     };
-    messagesByKey.set(idempotencyKey, rec);
+    if (messagesByKey.size >= MAX_SIM_RECORDS) {
+      const oldest = messagesByKey.keys().next().value;
+      if (oldest) messagesByKey.delete(oldest);
+    }
+    messagesByKey.set(mapKey, rec);
 
     res.status(202).json({
       providerMessageId,
@@ -146,7 +157,7 @@ export function createNotificationSimApp(deps: { logger: Logger }): Express {
 
   app.get('/sms/status', (req, res) => {
     const key = String(req.query.idempotencyKey ?? '');
-    const rec = messagesByKey.get(key);
+    const rec = messagesByKey.get(`SMS:${key}`);
     if (!rec) {
       res.status(404).json({ status: 'NOT_FOUND' });
       return;
@@ -163,15 +174,14 @@ export function createNotificationSimApp(deps: { logger: Logger }): Express {
       res.status(503).json({ error: 'WHATSAPP_PROVIDER_OUTAGE' });
       return;
     }
-    const { idempotencyKey, recipient } = req.body as {
-      idempotencyKey?: string;
-      recipient?: string;
-    };
-    if (!idempotencyKey || !recipient) {
+    const parsedBody = MessageSendSchema.safeParse(req.body);
+    if (!parsedBody.success) {
       res.status(400).json({ error: 'MISSING_FIELDS' });
       return;
     }
-    const existing = messagesByKey.get(idempotencyKey);
+    const { idempotencyKey, recipient } = parsedBody.data;
+    const mapKey = `WHATSAPP:${idempotencyKey}`;
+    const existing = messagesByKey.get(mapKey);
     if (existing) {
       res.status(200).json({
         providerMessageId: existing.providerMessageId,
@@ -181,7 +191,11 @@ export function createNotificationSimApp(deps: { logger: Logger }): Express {
       return;
     }
     const providerMessageId = `wa_${crypto.randomUUID().slice(0, 12)}`;
-    messagesByKey.set(idempotencyKey, {
+    if (messagesByKey.size >= MAX_SIM_RECORDS) {
+      const oldest = messagesByKey.keys().next().value;
+      if (oldest) messagesByKey.delete(oldest);
+    }
+    messagesByKey.set(mapKey, {
       providerMessageId,
       idempotencyKey,
       channel: 'WHATSAPP',

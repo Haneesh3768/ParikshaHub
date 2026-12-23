@@ -384,6 +384,25 @@ export function createApplicationModuleRouter(deps: ApplicationRouterDeps): Rout
         return;
       }
 
+      const buf = file.buffer;
+      const isJpeg = buf.length >= 3 && buf[0] === 0xff && buf[1] === 0xd8 && buf[2] === 0xff;
+      const isPng =
+        buf.length >= 8 && buf[0] === 0x89 && buf[1] === 0x50 && buf[2] === 0x4e && buf[3] === 0x47;
+      const isWebp =
+        buf.length >= 12 &&
+        buf.subarray(0, 4).toString('ascii') === 'RIFF' &&
+        buf.subarray(8, 12).toString('ascii') === 'WEBP';
+      if (!isJpeg && !isPng && !isWebp) {
+        sendHttpError(
+          req,
+          res,
+          400,
+          'INVALID_FILE_CONTENT',
+          'Uploaded file bytes do not match a valid JPEG, PNG, or WebP image.',
+        );
+        return;
+      }
+
       const existingProfile = await deps.prisma.candidateProfile.findUnique({
         where: { candidateId },
       });

@@ -63,9 +63,12 @@ export class HttpNotificationProviderAdapter implements NotificationProviderPort
         `${this.baseUrl}/sms/status?idempotencyKey=${encodeURIComponent(idempotencyKey)}`,
         { signal: AbortSignal.timeout(3000) },
       );
+      if (res.status === 404) return 'FAILED';
       if (!res.ok) return 'UNKNOWN_SILENT_DROP';
-      const json = (await res.json()) as { dlrStatus: string };
-      return json.dlrStatus === 'DELIVERED' ? 'DELIVERED' : 'UNKNOWN_SILENT_DROP';
+      const json = (await res.json()) as { dlrStatus?: string };
+      if (json.dlrStatus === 'DELIVERED') return 'DELIVERED';
+      if (json.dlrStatus === 'FAILED') return 'FAILED';
+      return 'UNKNOWN_SILENT_DROP';
     } catch {
       return 'UNKNOWN_SILENT_DROP';
     }
@@ -316,23 +319,34 @@ export class NotificationEngine {
 
   async dispatchPendingWhatsApp(
     limit: number = 100,
+    maxAttempts: number = 5,
   ): Promise<{ delivered: number; failed: number }> {
+    const nowIso = this.clock.now().toISOString();
     const res = await this.pool.query<{
       id: string;
       candidate_id: string;
       idempotency_key: string;
       message_body: string;
+      attempt_count: number;
     }>(
-      `SELECT id, candidate_id, idempotency_key, message_body
-       FROM notification.notification_deliveries
-       WHERE channel = 'WHATSAPP' AND state = 'PENDING'
-       LIMIT $1`,
-      [limit],
+      `WITH claimed AS (
+         SELECT id
+         FROM notification.notification_deliveries
+         WHERE channel = 'WHATSAPP' AND state = 'PENDING' AND attempt_count < $2
+         ORDER BY created_at ASC
+         LIMIT $1
+         FOR UPDATE SKIP LOCKED
+       )
+       UPDATE notification.notification_deliveries d
+       SET state = 'DISPATCHING', attempt_count = d.attempt_count + 1, updated_at = $3::timestamptz
+       FROM claimed c
+       WHERE d.id = c.id
+       RETURNING d.id, d.candidate_id, d.idempotency_key, d.message_body, d.attempt_count`,
+      [limit, maxAttempts, nowIso],
     );
 
     let delivered = 0;
     let failed = 0;
-    const nowIso = this.clock.now().toISOString();
 
     for (const row of res.rows) {
       const sendRes = await this.provider.sendWhatsApp({
@@ -344,17 +358,18 @@ export class NotificationEngine {
         await this.pool.query(
           `UPDATE notification.notification_deliveries
            SET state = 'DELIVERED', provider_id = 'whatsapp-fallback', provider_message_id = $2,
-               attempt_count = attempt_count + 1, delivered_at = $3::timestamptz, updated_at = $3::timestamptz
+               delivered_at = $3::timestamptz, updated_at = $3::timestamptz, last_error = NULL
            WHERE id = $1::uuid`,
           [row.id, sendRes.providerMessageId, nowIso],
         );
         delivered += 1;
       } else {
+        const nextState = row.attempt_count >= maxAttempts ? 'FAILED_TERMINAL' : 'PENDING';
         await this.pool.query(
           `UPDATE notification.notification_deliveries
-           SET attempt_count = attempt_count + 1, last_error = $2, updated_at = $3::timestamptz
+           SET state = $2, last_error = $3, updated_at = $4::timestamptz
            WHERE id = $1::uuid`,
-          [row.id, sendRes.error, nowIso],
+          [row.id, nextState, sendRes.error, nowIso],
         );
         failed += 1;
       }
@@ -392,7 +407,10 @@ export class NotificationEngine {
     return { enqueued };
   }
 
-  async dispatchPendingDepartmentWebhooks(ignoreBackoff: boolean = false): Promise<{
+  async dispatchPendingDepartmentWebhooks(
+    ignoreBackoff: boolean = false,
+    maxAttempts: number = 8,
+  ): Promise<{
     delivered: number;
     retryPending: number;
   }> {
@@ -405,15 +423,33 @@ export class NotificationEngine {
       payload_json: Record<string, unknown>;
     }>(
       ignoreBackoff
-        ? `SELECT id, department_code, attempt_count, payload_json
-           FROM notification.department_webhook_deliveries
-           WHERE status IN ('PENDING', 'RETRY_PENDING')
-           ORDER BY department_code ASC`
-        : `SELECT id, department_code, attempt_count, payload_json
-           FROM notification.department_webhook_deliveries
-           WHERE status IN ('PENDING', 'RETRY_PENDING') AND next_attempt_at <= $1::timestamptz
-           ORDER BY department_code ASC`,
-      ignoreBackoff ? [] : [nowIso],
+        ? `WITH claimed AS (
+             SELECT id FROM notification.department_webhook_deliveries
+             WHERE status IN ('PENDING', 'RETRY_PENDING') AND attempt_count < $1
+             ORDER BY department_code ASC
+             LIMIT 100
+             FOR UPDATE SKIP LOCKED
+           )
+           UPDATE notification.department_webhook_deliveries w
+           SET status = 'IN_FLIGHT', attempt_count = w.attempt_count + 1, updated_at = $2::timestamptz
+           FROM claimed c
+           WHERE w.id = c.id
+           RETURNING w.id, w.department_code, w.attempt_count, w.payload_json`
+        : `WITH claimed AS (
+             SELECT id FROM notification.department_webhook_deliveries
+             WHERE status IN ('PENDING', 'RETRY_PENDING')
+               AND next_attempt_at <= $1::timestamptz
+               AND attempt_count < $2
+             ORDER BY department_code ASC
+             LIMIT 100
+             FOR UPDATE SKIP LOCKED
+           )
+           UPDATE notification.department_webhook_deliveries w
+           SET status = 'IN_FLIGHT', attempt_count = w.attempt_count + 1, updated_at = $1::timestamptz
+           FROM claimed c
+           WHERE w.id = c.id
+           RETURNING w.id, w.department_code, w.attempt_count, w.payload_json`,
+      ignoreBackoff ? [maxAttempts, nowIso] : [nowIso, maxAttempts],
     );
 
     let delivered = 0;
@@ -424,22 +460,22 @@ export class NotificationEngine {
       if (out.ok) {
         await this.pool.query(
           `UPDATE notification.department_webhook_deliveries
-           SET status = 'DELIVERED', attempt_count = attempt_count + 1,
-               last_http_status = $2, delivered_at = $3::timestamptz, updated_at = $3::timestamptz, last_error = NULL
+           SET status = 'DELIVERED', last_http_status = $2, delivered_at = $3::timestamptz,
+               updated_at = $3::timestamptz, last_error = NULL
            WHERE id = $1::uuid`,
           [row.id, out.status, nowIso],
         );
         delivered += 1;
       } else {
-        const nextAttempts = row.attempt_count + 1;
-        const backoffMs = Math.min(300_000, 10_000 * 2 ** Math.min(nextAttempts, 5));
+        const nextStatus = row.attempt_count >= maxAttempts ? 'FAILED_DLQ' : 'RETRY_PENDING';
+        const backoffMs = Math.min(300_000, 10_000 * 2 ** Math.min(row.attempt_count, 5));
         const nextAt = new Date(now.getTime() + backoffMs).toISOString();
         await this.pool.query(
           `UPDATE notification.department_webhook_deliveries
-           SET status = 'RETRY_PENDING', attempt_count = $2,
-               last_http_status = $3, last_error = $4, next_attempt_at = $5::timestamptz, updated_at = $6::timestamptz
+           SET status = $2, last_http_status = $3, last_error = $4,
+               next_attempt_at = $5::timestamptz, updated_at = $6::timestamptz
            WHERE id = $1::uuid`,
-          [row.id, nextAttempts, out.status, out.error ?? 'UNAVAILABLE', nextAt, nowIso],
+          [row.id, nextStatus, out.status, out.error ?? 'UNAVAILABLE', nextAt, nowIso],
         );
         retryPending += 1;
       }

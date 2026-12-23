@@ -54,7 +54,8 @@ export function createServiceMetrics(serviceName: string): ServiceMetrics {
 
 export function startMetricsServer(metrics: ServiceMetrics, port: number): Server {
   const server = createServer(async (req, res) => {
-    if (req.method !== 'GET' || req.url !== '/metrics') {
+    const pathname = req.url?.split('?')[0];
+    if (req.method !== 'GET' || pathname !== '/metrics') {
       res.writeHead(404).end();
       return;
     }

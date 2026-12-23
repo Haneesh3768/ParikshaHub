@@ -11,12 +11,15 @@ export interface MinioCardStorageConfig {
 
 export class AdmitCardStorage {
   private readonly s3: S3Client;
+  private readonly requestTimeoutMs: number;
 
-  constructor(private readonly config: MinioCardStorageConfig) {
+  constructor(private readonly config: MinioCardStorageConfig & { requestTimeoutMs?: number }) {
+    this.requestTimeoutMs = config.requestTimeoutMs ?? 10_000;
     this.s3 = new S3Client({
       endpoint: config.endpoint,
       region: config.region,
       forcePathStyle: true,
+      maxAttempts: 3,
       credentials: {
         accessKeyId: config.accessKeyId,
         secretAccessKey: config.secretAccessKey,
@@ -33,6 +36,7 @@ export class AdmitCardStorage {
         ContentType: 'application/pdf',
         Metadata: { sha256 },
       }),
+      { abortSignal: AbortSignal.timeout(this.requestTimeoutMs) },
     );
   }
 
@@ -44,12 +48,17 @@ export class AdmitCardStorage {
           Bucket: this.config.docsBucket,
           Key: photoObjectKey,
         }),
+        { abortSignal: AbortSignal.timeout(this.requestTimeoutMs) },
       );
       if (!resp.Body) return null;
       const bytes = await resp.Body.transformToByteArray();
       return Buffer.from(bytes);
-    } catch {
-      return null;
+    } catch (err) {
+      const e = err as { name?: string; $metadata?: { httpStatusCode?: number } };
+      if (e.name === 'NoSuchKey' || e.name === 'NotFound' || e.$metadata?.httpStatusCode === 404) {
+        return null;
+      }
+      throw err;
     }
   }
 
@@ -59,6 +68,7 @@ export class AdmitCardStorage {
         Bucket: this.config.cardsBucket,
         Key: objectKey,
       }),
+      { abortSignal: AbortSignal.timeout(this.requestTimeoutMs) },
     );
     if (!resp.Body) {
       throw new Error(`Empty PDF stream for ${objectKey}`);

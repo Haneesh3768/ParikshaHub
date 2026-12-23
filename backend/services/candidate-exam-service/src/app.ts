@@ -1,4 +1,3 @@
-import cors from 'cors';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Pool } from '@pariksha/database';
 import { createTracingMiddleware, type ServiceMetrics } from '@pariksha/observability';
@@ -31,7 +30,12 @@ export interface CandidateExamAppDeps extends ApplicationRouterDeps {
 export function createCandidateExamApp(deps: CandidateExamAppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
-  app.use(cors());
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    next();
+  });
   app.use(express.json({ limit: '1mb' }));
   app.use(createTracingMiddleware('candidate-exam-service', deps.logger, deps.metrics));
 
@@ -119,7 +123,7 @@ export function createCandidateExamApp(deps: CandidateExamAppDeps): Express {
     res.status(500).json({
       error: {
         code: 'INTERNAL_SERVER_ERROR',
-        message: err instanceof Error ? err.message : 'Unexpected server error',
+        message: 'Unexpected server error.',
         correlationId: req.correlationId ?? 'unknown',
         traceId: req.traceId ?? 'unknown',
       },

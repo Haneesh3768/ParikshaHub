@@ -186,8 +186,17 @@ export class ScoringWorkerProcessor {
              ) AS t(id, aid, cid, sid, sha, qp, raw, cor, inc, blk, drp, st)
              ON CONFLICT (application_id, answer_key_version, scoring_version) DO UPDATE SET
                is_active = TRUE,
+               candidate_id = EXCLUDED.candidate_id,
+               sheet_id = EXCLUDED.sheet_id,
+               sheet_sha256 = EXCLUDED.sheet_sha256,
+               shift_code = EXCLUDED.shift_code,
+               answer_key_id = EXCLUDED.answer_key_id,
                quarter_points = EXCLUDED.quarter_points,
                raw_score = EXCLUDED.raw_score,
+               correct_count = EXCLUDED.correct_count,
+               incorrect_count = EXCLUDED.incorrect_count,
+               blank_count = EXCLUDED.blank_count,
+               dropped_count = EXCLUDED.dropped_count,
                status = EXCLUDED.status,
                scored_at = EXCLUDED.scored_at`,
             [

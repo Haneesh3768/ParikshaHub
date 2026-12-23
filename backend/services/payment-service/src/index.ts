@@ -34,6 +34,28 @@ async function bootstrap(): Promise<void> {
 
   const outboxRelay = new OutboxRelay(pgPool, 'payment', rmq, logger, metrics);
 
+  const gatewayClient = new HttpPaymentGatewayClient(
+    env.PAYMENT_GATEWAY_SIM_URL,
+    env.GATEWAY_REQUEST_TIMEOUT_MS,
+  );
+  const appQueryClient = new HttpApplicationQueryClient(
+    env.CANDIDATE_EXAM_SERVICE_URL,
+    env.INTERNAL_SERVICE_SECRET,
+  );
+
+  const processor = new PaymentProcessor(
+    prisma,
+    gatewayClient,
+    appQueryClient,
+    `${env.PAYMENT_SERVICE_PUBLIC_URL}/api/v1/payments/webhooks/gateway`,
+    clock,
+    () => {
+      void outboxRelay
+        .flushOnce()
+        .catch((err) => logger.warn({ err }, 'Immediate outbox flush error'));
+    },
+  );
+
   const objectionRefundConsumer = new IdempotentConsumer({
     pool: pgPool,
     schema: 'payment',
@@ -77,28 +99,6 @@ async function bootstrap(): Promise<void> {
   await objectionRefundConsumer.start();
   outboxRelay.startPolling(300);
 
-  const gatewayClient = new HttpPaymentGatewayClient(
-    env.PAYMENT_GATEWAY_SIM_URL,
-    env.GATEWAY_REQUEST_TIMEOUT_MS,
-  );
-  const appQueryClient = new HttpApplicationQueryClient(
-    env.CANDIDATE_EXAM_SERVICE_URL,
-    env.INTERNAL_SERVICE_SECRET,
-  );
-
-  const processor = new PaymentProcessor(
-    prisma,
-    gatewayClient,
-    appQueryClient,
-    `${env.PAYMENT_SERVICE_PUBLIC_URL}/api/v1/payments/webhooks/gateway`,
-    clock,
-    () => {
-      void outboxRelay
-        .flushOnce()
-        .catch((err) => logger.warn({ err }, 'Immediate outbox flush error'));
-    },
-  );
-
   const app = createPaymentApp({
     prisma,
     processor,
@@ -117,11 +117,17 @@ async function bootstrap(): Promise<void> {
     logger.info({ port: env.PAYMENT_SERVICE_PORT }, 'ParikshaHub payment-service listening');
   });
 
+  let shuttingDown = false;
   const shutdown = async (): Promise<void> => {
-    outboxRelay.stop();
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const forceTimer = setTimeout(() => process.exit(1), 15_000);
+    forceTimer.unref?.();
+    await outboxRelay.stop();
     await objectionRefundConsumer.stop();
     server.close(async () => {
       await Promise.allSettled([prisma.$disconnect(), pgPool.end(), rmq.close()]);
+      clearTimeout(forceTimer);
       process.exit(0);
     });
   };

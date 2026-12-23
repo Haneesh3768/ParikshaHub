@@ -1,4 +1,3 @@
-import cors from 'cors';
 import express, { type Express } from 'express';
 import { z } from 'zod';
 import type { Logger } from '@pariksha/observability';
@@ -23,10 +22,12 @@ export const VALID_TINY_PNG = Buffer.from(
   'hex',
 );
 
-export function createScanningHubSimApp(deps: { logger: Logger }): Express {
+export function createScanningHubSimApp(deps: { logger: Logger; nodeEnv?: string }): Express {
+  if ((deps.nodeEnv ?? process.env.NODE_ENV) === 'production') {
+    throw new Error('scanning-hub-simulator must never run in production.');
+  }
   const app = express();
   app.disable('x-powered-by');
-  app.use(cors());
   app.use(express.json({ limit: '1mb' }));
 
   let config: ScanningHubFaultConfig = {

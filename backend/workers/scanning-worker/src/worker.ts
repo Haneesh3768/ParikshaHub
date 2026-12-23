@@ -64,6 +64,19 @@ export class ScanningWorkerProcessor {
         // Strict per-sheet fault isolation (Scenarios 8 & 16): one bad image NEVER blocks the batch
         try {
           const bytes = await this.storage.download(sheet.image_object_key);
+          const actualSha = crypto.createHash('sha256').update(bytes).digest('hex');
+          if (sheet.image_sha256 && actualSha !== sheet.image_sha256) {
+            await this.routeToManualReview(
+              sheet.id,
+              batchId,
+              'CORRUPT_REVIEW',
+              'CORRUPT_IMAGE',
+              `SHA-256 mismatch (expected ${sheet.image_sha256.slice(0, 12)}, got ${actualSha.slice(0, 12)})`,
+              nowIso,
+            );
+            corruptReviewCount += 1;
+            continue;
+          }
           const validation = validateSheetImageBytes(bytes);
 
           if (!validation.valid) {
@@ -165,8 +178,11 @@ export class ScanningWorkerProcessor {
           const retryable =
             httpStatus >= 500 ||
             httpStatus === 429 ||
-            /^(ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED)$/.test(errorCode) ||
-            (err instanceof Error && /timeout|throttl|temporar/i.test(err.name));
+            /^(ECONNRESET|ETIMEDOUT|EAI_AGAIN|ECONNREFUSED|ENOTFOUND|EPIPE|UND_ERR_.*|57P01|40P01|08006)$/.test(
+              errorCode,
+            ) ||
+            (err instanceof Error &&
+              /timeout|throttl|temporar|SlowDown|ServiceUnavailable/i.test(err.name));
           if (retryable) {
             await this.pool.query(
               `UPDATE scanning.scanning_batches SET status = 'PENDING_INGEST' WHERE id = $1::uuid`,
@@ -192,7 +208,16 @@ export class ScanningWorkerProcessor {
       }
     }
 
-    const totalIssues = unreadableReviewCount + corruptReviewCount + flaggedAbsentCount;
+    const dbIssueRes = await this.pool.query<{ cnt: string }>(
+      `SELECT COUNT(*)::text AS cnt FROM scanning.answer_sheets
+       WHERE batch_id = $1::uuid AND status IN ('UNREADABLE_REVIEW', 'CORRUPT_REVIEW', 'FLAGGED_ABSENT')`,
+      [batchId],
+    );
+    const persistedIssues = Number(dbIssueRes.rows[0]?.cnt ?? 0);
+    const totalIssues = Math.max(
+      persistedIssues,
+      unreadableReviewCount + corruptReviewCount + flaggedAbsentCount,
+    );
     const finalStatus = totalIssues > 0 ? 'COMPLETED_WITH_REVIEW' : 'COMPLETED';
     await this.pool.query(
       `UPDATE scanning.scanning_batches

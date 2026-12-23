@@ -93,7 +93,7 @@ export class HttpPaymentGatewayClient implements PaymentGatewayPort {
       const isTimeout =
         err instanceof Error && (err.name === 'TimeoutError' || err.name === 'AbortError');
       return {
-        outcome: isTimeout ? 'TIMEOUT' : 'TIMEOUT',
+        outcome: isTimeout ? 'TIMEOUT' : 'OUTAGE',
         error: err instanceof Error ? err.message : String(err),
       };
     }

@@ -22,8 +22,41 @@ export class RabbitMqClient {
   private consumerChannel: Channel | null = null;
   private connecting: Promise<ConfirmChannel> | null = null;
   private consumerConnecting: Promise<Channel> | null = null;
+  private closing = false;
+  private reconnectTimer: NodeJS.Timeout | null = null;
+  private reconnectAttempt = 0;
+  private readonly reconnectHooks = new Set<() => Promise<void>>();
 
   constructor(private readonly url: string) {}
+
+  onReconnect(hook: () => Promise<void>): () => void {
+    this.reconnectHooks.add(hook);
+    return () => {
+      this.reconnectHooks.delete(hook);
+    };
+  }
+
+  private scheduleReconnect(): void {
+    if (this.closing || this.reconnectTimer || this.reconnectHooks.size === 0) return;
+    const delayMs = Math.min(30_000, 1000 * 2 ** this.reconnectAttempt);
+    this.reconnectAttempt += 1;
+    this.reconnectTimer = setTimeout(() => {
+      this.reconnectTimer = null;
+      if (this.closing) return;
+      void (async () => {
+        try {
+          await this.connect();
+          this.reconnectAttempt = 0;
+          for (const hook of this.reconnectHooks) {
+            await hook();
+          }
+        } catch {
+          this.scheduleReconnect();
+        }
+      })();
+    }, delayMs);
+    this.reconnectTimer.unref?.();
+  }
 
   async connect(): Promise<ConfirmChannel> {
     if (this.confirmChannel) {
@@ -41,14 +74,21 @@ export class RabbitMqClient {
   private async openConnection(): Promise<ConfirmChannel> {
     const conn = await amqp.connect(this.url);
     conn.on('error', () => {
-      // Handled by caller health/reconnect
+      // Trigger reconnect via close listener
     });
     conn.on('close', () => {
       this.connection = null;
       this.confirmChannel = null;
       this.consumerChannel = null;
+      this.scheduleReconnect();
     });
     const channel = await conn.createConfirmChannel();
+    channel.on('error', () => {
+      if (this.confirmChannel === channel) this.confirmChannel = null;
+    });
+    channel.on('return', () => {
+      // Mandatory unroutable return handled by broker metrics/caller logs
+    });
     await channel.assertExchange(CORE_EXCHANGE, 'topic', { durable: true });
     await channel.assertExchange(CORE_DLX, 'direct', { durable: true });
 
@@ -68,8 +108,12 @@ export class RabbitMqClient {
       if (!this.connection) throw new Error('RabbitMQ connection closed during channel setup.');
       const channel = await this.connection.createChannel();
       this.consumerChannel = channel;
+      channel.on('error', () => {
+        if (this.consumerChannel === channel) this.consumerChannel = null;
+      });
       channel.on('close', () => {
         if (this.consumerChannel === channel) this.consumerChannel = null;
+        this.scheduleReconnect();
       });
       return channel;
     })();
@@ -143,6 +187,7 @@ export class RabbitMqClient {
         body,
         {
           persistent: true,
+          mandatory: true,
           contentType: 'application/json',
           messageId: envelope.eventId,
           correlationId: envelope.correlationId,
@@ -218,6 +263,11 @@ export class RabbitMqClient {
   }
 
   async close(): Promise<void> {
+    this.closing = true;
+    if (this.reconnectTimer) {
+      clearTimeout(this.reconnectTimer);
+      this.reconnectTimer = null;
+    }
     try {
       await this.consumerChannel?.close();
     } catch {

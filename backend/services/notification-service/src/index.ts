@@ -1,6 +1,6 @@
 import { EVENT_TYPES } from '@pariksha/contracts';
 import { checkPostgresHealth, createPgPool } from '@pariksha/database';
-import { IdempotentConsumer, RabbitMqClient } from '@pariksha/event-utils';
+import { IdempotentConsumer, OutboxRelay, RabbitMqClient } from '@pariksha/event-utils';
 import {
   createJwksOrPemVerifier,
   createLogger,
@@ -27,6 +27,7 @@ async function bootstrap(): Promise<void> {
   const rmq = new RabbitMqClient(env.RABBITMQ_URL);
   const adapter = new HttpNotificationProviderAdapter(env.NOTIFICATION_SIM_URL);
   const engine = new NotificationEngine(pool, adapter, clock);
+  const outboxRelay = new OutboxRelay(pool, 'notification', rmq, logger, metrics);
 
   const resultConsumer = new IdempotentConsumer({
     pool,
@@ -51,6 +52,26 @@ async function bootstrap(): Promise<void> {
   });
 
   await resultConsumer.start();
+  outboxRelay.startPolling(1000);
+
+  let dispatchRunning = false;
+  const dispatchTimer = setInterval(() => {
+    if (dispatchRunning) return;
+    dispatchRunning = true;
+    void (async () => {
+      try {
+        await engine.dispatchPendingSms(100);
+        await engine.reconcilePendingDlrs(false);
+        await engine.dispatchPendingWhatsApp(100);
+        await engine.dispatchPendingDepartmentWebhooks(false);
+      } catch (err) {
+        logger.warn({ err }, 'Notification dispatch loop cycle failed');
+      } finally {
+        dispatchRunning = false;
+      }
+    })();
+  }, 5_000);
+  dispatchTimer.unref?.();
 
   const app = createNotificationApp({
     pool,
@@ -73,10 +94,18 @@ async function bootstrap(): Promise<void> {
     );
   });
 
+  let shuttingDown = false;
   const shutdown = async (): Promise<void> => {
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const forceTimer = setTimeout(() => process.exit(1), 15_000);
+    forceTimer.unref?.();
+    clearInterval(dispatchTimer);
+    await outboxRelay.stop();
     await resultConsumer.stop();
     server.close(async () => {
       await Promise.allSettled([pool.end(), rmq.close()]);
+      clearTimeout(forceTimer);
       process.exit(0);
     });
   };

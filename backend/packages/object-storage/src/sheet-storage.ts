@@ -10,12 +10,15 @@ export interface SheetStorageConfig {
 
 export class SheetObjectStorage {
   private readonly s3: S3Client;
+  private readonly requestTimeoutMs: number;
 
-  constructor(private readonly config: SheetStorageConfig) {
+  constructor(private readonly config: SheetStorageConfig & { requestTimeoutMs?: number }) {
+    this.requestTimeoutMs = config.requestTimeoutMs ?? 10_000;
     this.s3 = new S3Client({
       endpoint: config.endpoint,
       region: config.region,
       forcePathStyle: true,
+      maxAttempts: 3,
       credentials: {
         accessKeyId: config.accessKeyId,
         secretAccessKey: config.secretAccessKey,
@@ -37,6 +40,7 @@ export class SheetObjectStorage {
         ContentType: contentType,
         Metadata: { sha256 },
       }),
+      { abortSignal: AbortSignal.timeout(this.requestTimeoutMs) },
     );
   }
 
@@ -46,6 +50,7 @@ export class SheetObjectStorage {
         Bucket: this.config.bucket,
         Key: objectKey,
       }),
+      { abortSignal: AbortSignal.timeout(this.requestTimeoutMs) },
     );
     if (!resp.Body) {
       throw new Error(`Empty object body for ${objectKey}`);

@@ -1,4 +1,4 @@
-﻿import crypto from 'node:crypto';
+import crypto from 'node:crypto';
 import cors from 'cors';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import type { Redis } from 'ioredis';
@@ -53,12 +53,17 @@ const DevTokenRequestSchema = z.object({
 export function createGatewayApp(deps: GatewayAppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', 1);
 
   app.use((_req, res, next) => {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('X-Frame-Options', 'DENY');
     res.setHeader('Referrer-Policy', 'no-referrer');
     res.setHeader('Cache-Control', 'no-store');
+    res.setHeader('Content-Security-Policy', "default-src 'none'; frame-ancestors 'none'");
+    if (deps.nodeEnv === 'production') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
     next();
   });
 
@@ -69,8 +74,15 @@ export function createGatewayApp(deps: GatewayAppDeps): Express {
     }),
   );
 
-  // Express JSON skips multipart/form-data cleanly, preserving raw stream for photo/doc uploads
-  app.use(express.json({ limit: '1mb' }));
+  // Express JSON skips multipart/form-data cleanly and captures rawBody for webhook HMAC forwarding
+  app.use(
+    express.json({
+      limit: '1mb',
+      verify: (req, _res, buf) => {
+        (req as Request & { rawBody?: Buffer }).rawBody = Buffer.from(buf);
+      },
+    }),
+  );
   app.use(createTracingMiddleware('api-gateway', deps.logger, deps.metrics));
   app.use(
     createRateLimiter({
@@ -92,7 +104,12 @@ export function createGatewayApp(deps: GatewayAppDeps): Express {
     paymentGatewaySim: 'http://localhost:4101',
     scanningHubSim: 'http://localhost:4102',
     notificationSim: 'http://localhost:4103',
-    internalServiceSecret: 'dev_internal_service_secret_change_me',
+    internalServiceSecret:
+      deps.nodeEnv === 'production'
+        ? (() => {
+            throw new Error('serviceUrls.internalServiceSecret is mandatory in production.');
+          })()
+        : 'dev_internal_service_secret_change_me',
   };
 
   app.get('/healthz', (_req, res) => {
@@ -124,16 +141,26 @@ export function createGatewayApp(deps: GatewayAppDeps): Express {
   });
 
   app.get('/api/v1/system/health', async (req, res) => {
-    const report = await deps.probes.checkAll();
-    res.status(200).json({
-      gateway: 'ok',
-      ready: report.ready,
-      scaleProfile: profile,
-      serverTime: deps.clock.now().toISOString(),
-      dependencies: report.dependencies,
-      correlationId: req.correlationId,
-      traceId: req.traceId,
-    });
+    try {
+      const report = await deps.probes.checkAll();
+      const safeDependencies = Object.fromEntries(
+        Object.entries(report.dependencies).map(([k, v]) => [
+          k,
+          { ok: v.ok, latencyMs: v.latencyMs },
+        ]),
+      );
+      res.status(report.ready ? 200 : 503).json({
+        gateway: 'ok',
+        ready: report.ready,
+        scaleProfile: profile,
+        serverTime: deps.clock.now().toISOString(),
+        dependencies: safeDependencies,
+        correlationId: req.correlationId,
+        traceId: req.traceId,
+      });
+    } catch {
+      sendHttpError(req, res, 503, 'HEALTH_CHECK_FAILED', 'Unable to inspect system health.');
+    }
   });
 
   // --- Candidate Registration & Login (Signed RS256 JWT) ---
@@ -570,6 +597,15 @@ export function createGatewayApp(deps: GatewayAppDeps): Express {
   });
 
   app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
+    const e = err as { type?: string; status?: number };
+    if (e?.type === 'entity.parse.failed' || err instanceof SyntaxError) {
+      sendHttpError(req, res, 400, 'INVALID_JSON', 'Malformed JSON request body.');
+      return;
+    }
+    if (e?.type === 'entity.too.large' || e?.status === 413) {
+      sendHttpError(req, res, 413, 'PAYLOAD_TOO_LARGE', 'Request payload exceeds size limit.');
+      return;
+    }
     deps.logger.error({ err }, 'Unhandled gateway error');
     res.status(500).json({
       error: {

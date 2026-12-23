@@ -11,7 +11,7 @@ import type { RabbitMqClient } from './rabbitmq.js';
 
 export class OutboxRelay {
   private timer: NodeJS.Timeout | null = null;
-  private running = false;
+  private inFlightFlush: Promise<{ published: number; failed: number }> | null = null;
 
   constructor(
     private readonly pool: Pool,
@@ -22,6 +22,19 @@ export class OutboxRelay {
   ) {}
 
   async flushOnce(batchSize: number = 50): Promise<{ published: number; failed: number }> {
+    if (this.inFlightFlush) {
+      return this.inFlightFlush;
+    }
+    const run = this.executeFlush(batchSize);
+    this.inFlightFlush = run;
+    try {
+      return await run;
+    } finally {
+      this.inFlightFlush = null;
+    }
+  }
+
+  private async executeFlush(batchSize: number): Promise<{ published: number; failed: number }> {
     let published = 0;
     let failed = 0;
     const pending = await withTransaction(this.pool, (client) =>
@@ -78,22 +91,21 @@ export class OutboxRelay {
   startPolling(intervalMs: number = 500): void {
     if (this.timer) return;
     this.timer = setInterval(() => {
-      if (this.running) return;
-      this.running = true;
-      void this.flushOnce()
-        .catch((err) => {
-          this.logger.error({ err }, 'Outbox polling cycle failed');
-        })
-        .finally(() => {
-          this.running = false;
-        });
+      if (this.inFlightFlush) return;
+      void this.flushOnce().catch((err) => {
+        this.logger.error({ err }, 'Outbox polling cycle failed');
+      });
     }, intervalMs);
+    this.timer.unref?.();
   }
 
-  stop(): void {
+  async stop(): Promise<void> {
     if (this.timer) {
       clearInterval(this.timer);
       this.timer = null;
+    }
+    if (this.inFlightFlush) {
+      await this.inFlightFlush.catch(() => undefined);
     }
   }
 }

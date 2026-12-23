@@ -53,6 +53,10 @@ export function createExaminationModuleRouter(deps: ExaminationRouterDeps): Rout
     requireAuth,
     requireRoles('SUPER_ADMIN', 'EXAM_ADMIN'),
     async (req, res, next) => {
+      if (process.env.NODE_ENV === 'production') {
+        sendHttpError(req, res, 404, 'NOT_FOUND', 'Seed routes are disabled in production.');
+        return;
+      }
       try {
         const parsed = SeedNetworkSchema.safeParse(req.body);
         if (!parsed.success) {
@@ -152,6 +156,10 @@ export function createExaminationModuleRouter(deps: ExaminationRouterDeps): Rout
     requireAuth,
     requireRoles('SUPER_ADMIN', 'EXAM_ADMIN'),
     async (req, res, next) => {
+      if (process.env.NODE_ENV === 'production') {
+        sendHttpError(req, res, 404, 'NOT_FOUND', 'Seed routes are disabled in production.');
+        return;
+      }
       try {
         const parsed = SeedCandidatesSchema.safeParse(req.body);
         if (!parsed.success) {

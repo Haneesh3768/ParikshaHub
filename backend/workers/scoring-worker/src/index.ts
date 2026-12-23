@@ -109,7 +109,7 @@ async function bootstrap(): Promise<void> {
   const metrics = createServiceMetrics('scoring-worker');
   const metricsServer = startMetricsServer(metrics, env.SCORING_WORKER_METRICS_PORT);
 
-  const pool = createPgPool(env.DATABASE_URL_SCORING, 12);
+  const pool = createPgPool(env.DATABASE_URL_SCORING, 16);
   const rmq = new RabbitMqClient(env.RABBITMQ_URL);
   const processor = new ScoringWorkerProcessor(pool, clock, logger, metrics);
   const outboxRelay = new OutboxRelay(pool, 'scoring', rmq, logger, metrics);
@@ -121,6 +121,7 @@ async function bootstrap(): Promise<void> {
     consumerGroup: 'scoring-projections-v1',
     queueName: 'scoring.projections.q',
     routingKeys: [EVENT_TYPES.SHEET_INGESTED, EVENT_TYPES.ATTENDANCE_RECORDED],
+    prefetch: 4,
     rmq,
     logger,
     metrics,
@@ -153,11 +154,17 @@ async function bootstrap(): Promise<void> {
   outboxRelay.startPolling(500);
   logger.info('ParikshaHub scoring-worker listening on projection and job queues');
 
+  let shuttingDown = false;
   const shutdown = async (): Promise<void> => {
-    outboxRelay.stop();
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const forceTimer = setTimeout(() => process.exit(1), 15_000);
+    forceTimer.unref?.();
+    await outboxRelay.stop();
     await Promise.all([projConsumer.stop(), jobConsumer.stop()]);
     await new Promise<void>((resolve) => metricsServer.close(() => resolve()));
     await Promise.allSettled([pool.end(), rmq.close()]);
+    clearTimeout(forceTimer);
     process.exit(0);
   };
 

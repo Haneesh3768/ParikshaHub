@@ -1,4 +1,3 @@
-import cors from 'cors';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
@@ -56,7 +55,12 @@ export interface PaymentAppDeps {
 export function createPaymentApp(deps: PaymentAppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
-  app.use(cors());
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    next();
+  });
 
   app.use(
     express.json({
@@ -285,13 +289,7 @@ export function createPaymentApp(deps: PaymentAppDeps): Express {
       return;
     }
     deps.logger.error({ err }, 'Unhandled error in payment-service');
-    sendHttpError(
-      req,
-      res,
-      500,
-      'INTERNAL_SERVER_ERROR',
-      err instanceof Error ? err.message : 'Unexpected server error',
-    );
+    sendHttpError(req, res, 500, 'INTERNAL_SERVER_ERROR', 'Unexpected server error.');
   });
 
   return app;

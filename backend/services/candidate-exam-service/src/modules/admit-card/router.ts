@@ -203,11 +203,9 @@ export function createAdmitCardModuleRouter(deps: AdmitCardRouterDeps): Router {
           pdf_object_key: string;
           status: string;
         }>(
-          `UPDATE admit_card.admit_cards
-           SET download_count = download_count + 1,
-               last_downloaded_at = NOW()
-           WHERE id = $1::uuid AND candidate_id = $2::uuid
-           RETURNING id, card_number, pdf_object_key, status`,
+          `SELECT id, card_number, pdf_object_key, status
+           FROM admit_card.admit_cards
+           WHERE id = $1::uuid AND candidate_id = $2::uuid`,
           [req.params.cardId, req.params.candidateId],
         );
 
@@ -222,8 +220,25 @@ export function createAdmitCardModuleRouter(deps: AdmitCardRouterDeps): Router {
           );
           return;
         }
+        if (card.status !== 'VALID') {
+          sendHttpError(
+            req,
+            res,
+            409,
+            'ADMIT_CARD_NOT_VALID',
+            `Admit card cannot be downloaded while status is ${card.status}.`,
+          );
+          return;
+        }
 
         const pdfBuffer = await deps.cardStorage.downloadPdf(card.pdf_object_key);
+        await deps.cardPool.query(
+          `UPDATE admit_card.admit_cards
+           SET download_count = download_count + 1,
+               last_downloaded_at = NOW()
+           WHERE id = $1::uuid`,
+          [card.id],
+        );
         res.setHeader('Content-Type', 'application/pdf');
         res.setHeader('Content-Disposition', `attachment; filename="${card.card_number}.pdf"`);
         res.setHeader('X-Admit-Card-Status', card.status);

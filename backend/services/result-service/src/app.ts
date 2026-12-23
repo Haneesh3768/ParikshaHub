@@ -1,4 +1,3 @@
-import cors from 'cors';
 import express, { type Express, type NextFunction, type Request, type Response } from 'express';
 import { z } from 'zod';
 import type { Pool } from '@pariksha/database';
@@ -38,7 +37,7 @@ const DraftRevisionSchema = z.object({
 });
 
 const PublishSchema = z.object({
-  requiredShifts: z.array(z.string()).default(['SHIFT-1']),
+  requiredShifts: z.array(z.string().min(1)).min(1).default(['SHIFT-1']),
 });
 
 const ReconcileGateSchema = z.object({
@@ -59,7 +58,12 @@ export interface ResultAppDeps {
 export function createResultApp(deps: ResultAppDeps): Express {
   const app = express();
   app.disable('x-powered-by');
-  app.use(cors());
+  app.use((_req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    next();
+  });
   app.use(express.json({ limit: '5mb' }));
   app.use(createTracingMiddleware('result-service', deps.logger, deps.metrics));
   const requireAuth = createRequireAuth(deps.tokenVerifier);
@@ -235,12 +239,16 @@ export function createResultApp(deps: ResultAppDeps): Express {
     },
   );
 
+  app.use((req, res) => {
+    sendHttpError(req, res, 404, 'NOT_FOUND', `Route ${req.method} ${req.originalUrl} not found`);
+  });
+
   app.use((err: unknown, req: Request, res: Response, _next: NextFunction) => {
     deps.logger.error({ err }, 'Unhandled error in result-service');
     res.status(500).json({
       error: {
         code: 'INTERNAL_SERVER_ERROR',
-        message: err instanceof Error ? err.message : 'Unexpected server error',
+        message: 'Unexpected server error.',
         correlationId: req.correlationId ?? 'unknown',
         traceId: req.traceId ?? 'unknown',
       },

@@ -30,6 +30,14 @@ export async function createJwksOrPemVerifier(config: {
   }
   const jwks = !staticKey && config.jwksUrl ? createRemoteJWKSet(new URL(config.jwksUrl)) : null;
 
+  if (!staticKey && config.jwksUrl && process.env.NODE_ENV === 'production') {
+    const parsedJwks = new URL(config.jwksUrl);
+    const isLocal = parsedJwks.hostname === 'localhost' || parsedJwks.hostname === '127.0.0.1';
+    if (parsedJwks.protocol !== 'https:' && !isLocal) {
+      throw new Error('JWKS_URL must use HTTPS in production.');
+    }
+  }
+
   if (!staticKey && !jwks) {
     throw new Error('Either publicKeyPem or jwksUrl must be provided to createJwksOrPemVerifier.');
   }

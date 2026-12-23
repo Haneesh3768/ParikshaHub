@@ -21,9 +21,12 @@ async function bootstrap(): Promise<void> {
   const metrics = createServiceMetrics('admit-card-worker');
   const metricsServer = startMetricsServer(metrics, env.ADMIT_CARD_WORKER_METRICS_PORT);
 
-  const pool = createPgPool(env.DATABASE_URL_ADMIT_CARD, 10);
+  const pool = createPgPool(env.DATABASE_URL_ADMIT_CARD, 16);
   const rmq = new RabbitMqClient(env.RABBITMQ_URL);
   const redis = new Redis(env.REDIS_URL, { lazyConnect: true, maxRetriesPerRequest: 1 });
+  redis.on('error', (err) => {
+    logger.warn({ err: err.message }, 'Admit-card worker Redis client error');
+  });
   await redis.connect().catch((err) => {
     logger.warn({ err }, 'Redis optional cache unavailable at worker startup');
   });
@@ -56,7 +59,7 @@ async function bootstrap(): Promise<void> {
     queueName: 'admit-card.urgent.q',
     routingKeys: ['admit_card.job.requested.urgent'],
     maxPriority: 10,
-    prefetch: 5,
+    prefetch: 4,
     rmq,
     logger,
     metrics,
@@ -79,7 +82,7 @@ async function bootstrap(): Promise<void> {
     consumerGroup: 'admit-card-bulk-v1',
     queueName: 'admit-card.bulk.q',
     routingKeys: ['admit_card.job.requested.bulk'],
-    prefetch: 2,
+    prefetch: 1,
     rmq,
     logger,
     metrics,
@@ -96,11 +99,17 @@ async function bootstrap(): Promise<void> {
   outboxRelay.startPolling(500);
   logger.info('ParikshaHub admit-card-worker listening on urgent & bulk queues');
 
+  let shuttingDown = false;
   const shutdown = async (): Promise<void> => {
-    outboxRelay.stop();
+    if (shuttingDown) return;
+    shuttingDown = true;
+    const forceTimer = setTimeout(() => process.exit(1), 15_000);
+    forceTimer.unref?.();
+    await outboxRelay.stop();
     await Promise.all([urgentConsumer.stop(), bulkConsumer.stop()]);
     await new Promise<void>((resolve) => metricsServer.close(() => resolve()));
     await Promise.allSettled([redis.quit(), pool.end(), rmq.close()]);
+    clearTimeout(forceTimer);
     process.exit(0);
   };
 

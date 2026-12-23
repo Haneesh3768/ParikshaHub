@@ -9,6 +9,30 @@ export interface RateLimiterOptions {
   clock: Clock;
 }
 
+const ATOMIC_INCR_SCRIPT = `
+local current = redis.call('INCR', KEYS[1])
+if current == 1 then
+  redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+return current
+`;
+
+function extractUnverifiedSubForRateKey(req: Request): string | null {
+  if (req.auth?.sub) return req.auth.sub;
+  const auth = req.header('authorization');
+  if (!auth?.startsWith('Bearer ')) return null;
+  const parts = auth.slice(7).split('.');
+  if (parts.length !== 3 || !parts[1]) return null;
+  try {
+    const decoded = JSON.parse(Buffer.from(parts[1], 'base64url').toString('utf8')) as {
+      sub?: unknown;
+    };
+    return typeof decoded.sub === 'string' && decoded.sub.length > 0 ? decoded.sub : null;
+  } catch {
+    return null;
+  }
+}
+
 export function createRateLimiter(options: RateLimiterOptions) {
   const memoryBuckets = new Map<string, { count: number; resetAtMs: number }>();
 
@@ -18,7 +42,11 @@ export function createRateLimiter(options: RateLimiterOptions) {
       return;
     }
 
-    const actorKey = req.auth?.sub ?? req.ip ?? 'anonymous';
+    const actorKey =
+      req.auth?.sub ??
+      (extractUnverifiedSubForRateKey(req) ? `tok:${extractUnverifiedSubForRateKey(req)}` : null) ??
+      req.ip ??
+      'anonymous';
     const nowMs = options.clock.nowMs();
     const windowBucket = Math.floor(nowMs / options.windowMs);
     const resetAtMs = (windowBucket + 1) * options.windowMs;
@@ -28,10 +56,13 @@ export function createRateLimiter(options: RateLimiterOptions) {
 
     if (options.redis && options.redis.status === 'ready') {
       try {
-        count = await options.redis.incr(key);
-        if (count === 1) {
-          await options.redis.pexpire(key, options.windowMs);
-        }
+        const resVal = await options.redis.eval(
+          ATOMIC_INCR_SCRIPT,
+          1,
+          key,
+          String(options.windowMs),
+        );
+        count = Number(resVal);
       } catch {
         count = null;
       }
@@ -43,7 +74,13 @@ export function createRateLimiter(options: RateLimiterOptions) {
         count = 1;
         memoryBuckets.set(key, { count: 1, resetAtMs });
         if (memoryBuckets.size > 10_000) {
-          memoryBuckets.clear();
+          for (const [k, v] of memoryBuckets) {
+            if (v.resetAtMs <= nowMs) memoryBuckets.delete(k);
+          }
+          if (memoryBuckets.size > 10_000) {
+            const oldestKey = memoryBuckets.keys().next().value;
+            if (oldestKey) memoryBuckets.delete(oldestKey);
+          }
         }
       } else {
         existing.count += 1;

@@ -1,4 +1,4 @@
-﻿import path from 'node:path';
+import path from 'node:path';
 import { existsSync } from 'node:fs';
 import { config as loadDotenv } from 'dotenv';
 import { z } from 'zod';
@@ -34,22 +34,48 @@ const booleanString = z
   .optional()
   .transform((v) => v === 'true');
 
-function assertProductionBasePolicy(rawEnv: NodeJS.ProcessEnv): void {
-  if (rawEnv.NODE_ENV !== 'production') return;
+function assertProductionBasePolicy(envObj: Record<string, unknown>): void {
+  if (envObj.NODE_ENV !== 'production') return;
 
-  if (rawEnv.CLOCK_MODE === 'fixed') {
+  if (envObj.CLOCK_MODE === 'fixed') {
     throw new Error('CLOCK_MODE=fixed is forbidden in production.');
   }
-  if (rawEnv.CORS_ORIGIN?.trim() === '*') {
+  if (typeof envObj.CORS_ORIGIN === 'string' && envObj.CORS_ORIGIN.trim() === '*') {
     throw new Error('Wildcard CORS_ORIGIN is forbidden in production.');
   }
 
   const devSecretPattern = /(?:^|[=:])\s*(?:dev_[^\s:&]+_change_me|change_me|changeme)(?:$|[\s&])/i;
-  for (const [name, value] of Object.entries(rawEnv)) {
-    if (value && devSecretPattern.test(value)) {
+  for (const [name, value] of Object.entries(envObj)) {
+    if (typeof value === 'string' && value && devSecretPattern.test(value)) {
       throw new Error(`${name} contains a development placeholder and is forbidden in production.`);
     }
   }
+
+  if (typeof envObj.JWKS_URL === 'string' && !envObj.JWT_PUBLIC_KEY_PEM) {
+    const parsedUrl = new URL(envObj.JWKS_URL);
+    const isLocal = parsedUrl.hostname === 'localhost' || parsedUrl.hostname === '127.0.0.1';
+    if (parsedUrl.protocol !== 'https:' && !isLocal) {
+      throw new Error('JWKS_URL must use HTTPS in production unless JWT_PUBLIC_KEY_PEM is set.');
+    }
+  }
+}
+
+function parseWithPolicy<T extends z.ZodTypeAny>(
+  schema: T,
+  rawEnv: NodeJS.ProcessEnv,
+  label: string,
+): z.infer<T> {
+  loadWorkspaceEnv();
+  assertProductionBasePolicy(rawEnv);
+  const parsed = schema.safeParse(rawEnv);
+  if (!parsed.success) {
+    const details = parsed.error.issues
+      .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
+      .join('; ');
+    throw new Error(`Invalid ${label} env: ${details}`);
+  }
+  assertProductionBasePolicy(parsed.data as Record<string, unknown>);
+  return parsed.data;
 }
 
 export const BaseEnvSchema = z.object({
@@ -123,16 +149,7 @@ export type BaseEnv = z.infer<typeof BaseEnvSchema>;
 export type GatewayEnv = z.infer<typeof GatewayEnvSchema>;
 
 export function loadGatewayEnv(rawEnv: NodeJS.ProcessEnv = process.env): GatewayEnv {
-  loadWorkspaceEnv();
-  assertProductionBasePolicy(rawEnv);
-  const parsed = GatewayEnvSchema.safeParse(rawEnv);
-  if (!parsed.success) {
-    const details = parsed.error.issues
-      .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
-      .join('; ');
-    throw new Error(`Invalid Gateway environment configuration: ${details}`);
-  }
-  return parsed.data;
+  return parseWithPolicy(GatewayEnvSchema, rawEnv, 'Gateway');
 }
 
 export const CandidateExamEnvSchema = BaseEnvSchema.extend({
@@ -159,16 +176,7 @@ export const CandidateExamEnvSchema = BaseEnvSchema.extend({
 export type CandidateExamEnv = z.infer<typeof CandidateExamEnvSchema>;
 
 export function loadCandidateExamEnv(rawEnv: NodeJS.ProcessEnv = process.env): CandidateExamEnv {
-  loadWorkspaceEnv();
-  assertProductionBasePolicy(rawEnv);
-  const parsed = CandidateExamEnvSchema.safeParse(rawEnv);
-  if (!parsed.success) {
-    const details = parsed.error.issues
-      .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
-      .join('; ');
-    throw new Error(`Invalid CandidateExamService env: ${details}`);
-  }
-  return parsed.data;
+  return parseWithPolicy(CandidateExamEnvSchema, rawEnv, 'CandidateExamService');
 }
 
 export const PaymentServiceEnvSchema = BaseEnvSchema.extend({
@@ -190,16 +198,7 @@ export const PaymentServiceEnvSchema = BaseEnvSchema.extend({
 export type PaymentServiceEnv = z.infer<typeof PaymentServiceEnvSchema>;
 
 export function loadPaymentServiceEnv(rawEnv: NodeJS.ProcessEnv = process.env): PaymentServiceEnv {
-  loadWorkspaceEnv();
-  assertProductionBasePolicy(rawEnv);
-  const parsed = PaymentServiceEnvSchema.safeParse(rawEnv);
-  if (!parsed.success) {
-    const details = parsed.error.issues
-      .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
-      .join('; ');
-    throw new Error(`Invalid PaymentService env: ${details}`);
-  }
-  return parsed.data;
+  return parseWithPolicy(PaymentServiceEnvSchema, rawEnv, 'PaymentService');
 }
 
 export const PaymentGatewaySimEnvSchema = BaseEnvSchema.extend({
@@ -213,16 +212,7 @@ export type PaymentGatewaySimEnv = z.infer<typeof PaymentGatewaySimEnvSchema>;
 export function loadPaymentGatewaySimEnv(
   rawEnv: NodeJS.ProcessEnv = process.env,
 ): PaymentGatewaySimEnv {
-  loadWorkspaceEnv();
-  assertProductionBasePolicy(rawEnv);
-  const parsed = PaymentGatewaySimEnvSchema.safeParse(rawEnv);
-  if (!parsed.success) {
-    const details = parsed.error.issues
-      .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
-      .join('; ');
-    throw new Error(`Invalid PaymentGatewaySim env: ${details}`);
-  }
-  return parsed.data;
+  return parseWithPolicy(PaymentGatewaySimEnvSchema, rawEnv, 'PaymentGatewaySim');
 }
 
 export const AllocationWorkerEnvSchema = BaseEnvSchema.extend({
@@ -237,16 +227,7 @@ export type AllocationWorkerEnv = z.infer<typeof AllocationWorkerEnvSchema>;
 export function loadAllocationWorkerEnv(
   rawEnv: NodeJS.ProcessEnv = process.env,
 ): AllocationWorkerEnv {
-  loadWorkspaceEnv();
-  assertProductionBasePolicy(rawEnv);
-  const parsed = AllocationWorkerEnvSchema.safeParse(rawEnv);
-  if (!parsed.success) {
-    const details = parsed.error.issues
-      .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
-      .join('; ');
-    throw new Error(`Invalid AllocationWorker env: ${details}`);
-  }
-  return parsed.data;
+  return parseWithPolicy(AllocationWorkerEnvSchema, rawEnv, 'AllocationWorker');
 }
 
 export const AdmitCardWorkerEnvSchema = BaseEnvSchema.extend({
@@ -269,16 +250,7 @@ export type AdmitCardWorkerEnv = z.infer<typeof AdmitCardWorkerEnvSchema>;
 export function loadAdmitCardWorkerEnv(
   rawEnv: NodeJS.ProcessEnv = process.env,
 ): AdmitCardWorkerEnv {
-  loadWorkspaceEnv();
-  assertProductionBasePolicy(rawEnv);
-  const parsed = AdmitCardWorkerEnvSchema.safeParse(rawEnv);
-  if (!parsed.success) {
-    const details = parsed.error.issues
-      .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
-      .join('; ');
-    throw new Error(`Invalid AdmitCardWorker env: ${details}`);
-  }
-  return parsed.data;
+  return parseWithPolicy(AdmitCardWorkerEnvSchema, rawEnv, 'AdmitCardWorker');
 }
 
 export const EvaluationServiceEnvSchema = BaseEnvSchema.extend({
@@ -302,16 +274,7 @@ export type EvaluationServiceEnv = z.infer<typeof EvaluationServiceEnvSchema>;
 export function loadEvaluationServiceEnv(
   rawEnv: NodeJS.ProcessEnv = process.env,
 ): EvaluationServiceEnv {
-  loadWorkspaceEnv();
-  assertProductionBasePolicy(rawEnv);
-  const parsed = EvaluationServiceEnvSchema.safeParse(rawEnv);
-  if (!parsed.success) {
-    const details = parsed.error.issues
-      .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
-      .join('; ');
-    throw new Error(`Invalid EvaluationService env: ${details}`);
-  }
-  return parsed.data;
+  return parseWithPolicy(EvaluationServiceEnvSchema, rawEnv, 'EvaluationService');
 }
 
 export const ScanningWorkerEnvSchema = BaseEnvSchema.extend({
@@ -328,16 +291,7 @@ export const ScanningWorkerEnvSchema = BaseEnvSchema.extend({
 export type ScanningWorkerEnv = z.infer<typeof ScanningWorkerEnvSchema>;
 
 export function loadScanningWorkerEnv(rawEnv: NodeJS.ProcessEnv = process.env): ScanningWorkerEnv {
-  loadWorkspaceEnv();
-  assertProductionBasePolicy(rawEnv);
-  const parsed = ScanningWorkerEnvSchema.safeParse(rawEnv);
-  if (!parsed.success) {
-    const details = parsed.error.issues
-      .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
-      .join('; ');
-    throw new Error(`Invalid ScanningWorker env: ${details}`);
-  }
-  return parsed.data;
+  return parseWithPolicy(ScanningWorkerEnvSchema, rawEnv, 'ScanningWorker');
 }
 
 export const ScanningHubSimEnvSchema = BaseEnvSchema.extend({
@@ -348,16 +302,7 @@ export const ScanningHubSimEnvSchema = BaseEnvSchema.extend({
 export type ScanningHubSimEnv = z.infer<typeof ScanningHubSimEnvSchema>;
 
 export function loadScanningHubSimEnv(rawEnv: NodeJS.ProcessEnv = process.env): ScanningHubSimEnv {
-  loadWorkspaceEnv();
-  assertProductionBasePolicy(rawEnv);
-  const parsed = ScanningHubSimEnvSchema.safeParse(rawEnv);
-  if (!parsed.success) {
-    const details = parsed.error.issues
-      .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
-      .join('; ');
-    throw new Error(`Invalid ScanningHubSim env: ${details}`);
-  }
-  return parsed.data;
+  return parseWithPolicy(ScanningHubSimEnvSchema, rawEnv, 'ScanningHubSim');
 }
 
 export const ScoringWorkerEnvSchema = BaseEnvSchema.extend({
@@ -370,16 +315,7 @@ export const ScoringWorkerEnvSchema = BaseEnvSchema.extend({
 export type ScoringWorkerEnv = z.infer<typeof ScoringWorkerEnvSchema>;
 
 export function loadScoringWorkerEnv(rawEnv: NodeJS.ProcessEnv = process.env): ScoringWorkerEnv {
-  loadWorkspaceEnv();
-  assertProductionBasePolicy(rawEnv);
-  const parsed = ScoringWorkerEnvSchema.safeParse(rawEnv);
-  if (!parsed.success) {
-    const details = parsed.error.issues
-      .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
-      .join('; ');
-    throw new Error(`Invalid ScoringWorker env: ${details}`);
-  }
-  return parsed.data;
+  return parseWithPolicy(ScoringWorkerEnvSchema, rawEnv, 'ScoringWorker');
 }
 
 export const ResultServiceEnvSchema = BaseEnvSchema.extend({
@@ -396,16 +332,7 @@ export const ResultServiceEnvSchema = BaseEnvSchema.extend({
 export type ResultServiceEnv = z.infer<typeof ResultServiceEnvSchema>;
 
 export function loadResultServiceEnv(rawEnv: NodeJS.ProcessEnv = process.env): ResultServiceEnv {
-  loadWorkspaceEnv();
-  assertProductionBasePolicy(rawEnv);
-  const parsed = ResultServiceEnvSchema.safeParse(rawEnv);
-  if (!parsed.success) {
-    const details = parsed.error.issues
-      .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
-      .join('; ');
-    throw new Error(`Invalid ResultService env: ${details}`);
-  }
-  return parsed.data;
+  return parseWithPolicy(ResultServiceEnvSchema, rawEnv, 'ResultService');
 }
 
 export const NotificationServiceEnvSchema = BaseEnvSchema.extend({
@@ -424,16 +351,7 @@ export type NotificationServiceEnv = z.infer<typeof NotificationServiceEnvSchema
 export function loadNotificationServiceEnv(
   rawEnv: NodeJS.ProcessEnv = process.env,
 ): NotificationServiceEnv {
-  loadWorkspaceEnv();
-  assertProductionBasePolicy(rawEnv);
-  const parsed = NotificationServiceEnvSchema.safeParse(rawEnv);
-  if (!parsed.success) {
-    const details = parsed.error.issues
-      .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
-      .join('; ');
-    throw new Error(`Invalid NotificationService env: ${details}`);
-  }
-  return parsed.data;
+  return parseWithPolicy(NotificationServiceEnvSchema, rawEnv, 'NotificationService');
 }
 
 export const NotificationSimEnvSchema = BaseEnvSchema.extend({
@@ -441,11 +359,5 @@ export const NotificationSimEnvSchema = BaseEnvSchema.extend({
 });
 
 export function loadNotificationSimEnv(rawEnv: NodeJS.ProcessEnv = process.env) {
-  loadWorkspaceEnv();
-  assertProductionBasePolicy(rawEnv);
-  const parsed = NotificationSimEnvSchema.safeParse(rawEnv);
-  if (!parsed.success) {
-    throw new Error(`Invalid NotificationSim env: ${parsed.error.message}`);
-  }
-  return parsed.data;
+  return parseWithPolicy(NotificationSimEnvSchema, rawEnv, 'NotificationSim');
 }

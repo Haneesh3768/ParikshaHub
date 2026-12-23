@@ -26,10 +26,25 @@ export interface ConsumerConfig {
 
 export class IdempotentConsumer {
   private consumerTag: string | null = null;
+  private unregisterReconnect: (() => void) | null = null;
+  private readonly inFlight = new Set<Promise<void>>();
+  private stopping = false;
 
   constructor(private readonly config: ConsumerConfig) {}
 
   async start(): Promise<void> {
+    this.stopping = false;
+    await this.subscribe();
+    if (!this.unregisterReconnect) {
+      this.unregisterReconnect = this.config.rmq.onReconnect(async () => {
+        if (this.stopping) return;
+        this.consumerTag = null;
+        await this.subscribe();
+      });
+    }
+  }
+
+  private async subscribe(): Promise<void> {
     const retryDelays = this.config.retryDelaysMs ?? [10_000, 60_000, 300_000];
     const retryQueues = await this.config.rmq.declareTopology({
       queueName: this.config.queueName,
@@ -43,9 +58,18 @@ export class IdempotentConsumer {
 
     const { consumerTag } = await channel.consume(
       this.config.queueName,
-      async (msg) => {
+      (msg) => {
         if (!msg) return;
-        await this.handleRawMessage(msg, retryQueues);
+        const task = this.handleRawMessage(msg, retryQueues).catch((err) => {
+          this.config.logger.error(
+            { err: err instanceof Error ? err.message : String(err), queue: this.config.queueName },
+            'Unhandled error in RabbitMQ consumer wrapper',
+          );
+        });
+        this.inFlight.add(task);
+        void task.finally(() => {
+          this.inFlight.delete(task);
+        });
       },
       { noAck: false },
     );
@@ -148,15 +172,27 @@ export class IdempotentConsumer {
     );
   }
 
-  async stop(): Promise<void> {
+  async stop(drainTimeoutMs: number = 10_000): Promise<void> {
+    this.stopping = true;
+    this.unregisterReconnect?.();
+    this.unregisterReconnect = null;
     if (this.consumerTag) {
       try {
-        const channel = await this.config.rmq.getChannel();
+        const channel = await this.config.rmq.getConsumerChannel();
         await channel.cancel(this.consumerTag);
       } catch {
         // ignore if channel already closed
       }
       this.consumerTag = null;
+    }
+    if (this.inFlight.size > 0) {
+      await Promise.race([
+        Promise.allSettled(Array.from(this.inFlight)),
+        new Promise<void>((resolve) => {
+          const t = setTimeout(resolve, drainTimeoutMs);
+          t.unref?.();
+        }),
+      ]);
     }
   }
 }

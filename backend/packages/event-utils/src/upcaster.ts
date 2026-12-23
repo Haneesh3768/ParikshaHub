@@ -19,15 +19,33 @@ export class EventUpcasterRegistry {
   }
 
   upcast(envelope: EventEnvelope, targetVersion: number): EventEnvelope {
+    if (envelope.schemaVersion > targetVersion) {
+      throw new Error(
+        `Received future event version ${envelope.eventType} v${envelope.schemaVersion} (consumer supports up to v${targetVersion})`,
+      );
+    }
     let current = envelope;
+    const visited = new Set<number>();
     while (current.schemaVersion < targetVersion) {
+      if (visited.has(current.schemaVersion)) {
+        throw new Error(
+          `Detected upcaster cycle for ${current.eventType} at v${current.schemaVersion}`,
+        );
+      }
+      visited.add(current.schemaVersion);
       const fn = this.upcasters.get(this.key(current.eventType, current.schemaVersion));
       if (!fn) {
         throw new Error(
           `Missing event upcaster for ${current.eventType} from v${current.schemaVersion} toward v${targetVersion}`,
         );
       }
-      current = fn(current);
+      const next = fn(current);
+      if (next.schemaVersion <= current.schemaVersion) {
+        throw new Error(
+          `Invalid upcaster for ${current.eventType}: version must advance past v${current.schemaVersion}`,
+        );
+      }
+      current = next;
     }
     return current;
   }

@@ -12,6 +12,7 @@ export const ScanningSheetStatusSchema = z.enum([
   'UNREADABLE_REVIEW',
   'CORRUPT_REVIEW',
   'FLAGGED_ABSENT',
+  'REJECTED_INVALID',
 ]);
 export type ScanningSheetStatus = z.infer<typeof ScanningSheetStatusSchema>;
 

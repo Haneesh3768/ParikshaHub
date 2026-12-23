@@ -208,7 +208,7 @@ export class AllocationWorkerProcessor {
           const versions = result.assignments.map((a) => a.allocationVersion);
           const accessFlags = result.assignments.map((a) => a.isAccessibleSeat);
 
-          await client.query(
+          const insertedRes = await client.query<{ application_id: string }>(
             `INSERT INTO examination.allocations (
               id, run_id, application_id, candidate_id, centre_id, shift_id,
               seat_number, allocation_version, is_accessible_seat, status, allocated_at
@@ -220,7 +220,8 @@ export class AllocationWorkerProcessor {
               $2::uuid[], $3::uuid[], $4::uuid[], $5::uuid[],
               $6::uuid[], $7::int[], $8::int[], $9::boolean[]
             ) AS t(id, app_id, cand_id, centre_id, shift_id, seat_no, ver, acc_flag)
-            ON CONFLICT (application_id, allocation_version) DO NOTHING`,
+            ON CONFLICT (application_id, allocation_version) DO NOTHING
+            RETURNING application_id`,
             [
               runId,
               ids,
@@ -235,22 +236,43 @@ export class AllocationWorkerProcessor {
             ],
           );
 
-          // Apply atomic capacity increments (enforced by Postgres CHECK constraints)
-          if (result.slotDeltas.length > 0) {
-            const deltaCentreIds = result.slotDeltas.map((d) => d.centreId);
-            const deltaShiftIds = result.slotDeltas.map((d) => d.shiftId);
-            const deltaGen = result.slotDeltas.map((d) => d.addedGeneral);
-            const deltaAcc = result.slotDeltas.map((d) => d.addedAccessible);
-
-            await client.query(
-              `UPDATE examination.centre_shift_capacities csc
-               SET allocated_general = csc.allocated_general + d.add_gen,
-                   allocated_accessible = csc.allocated_accessible + d.add_acc
-               FROM UNNEST($1::uuid[], $2::uuid[], $3::int[], $4::int[])
-                 AS d(centre_id, shift_id, add_gen, add_acc)
-               WHERE csc.centre_id = d.centre_id AND csc.shift_id = d.shift_id`,
-              [deltaCentreIds, deltaShiftIds, deltaGen, deltaAcc],
-            );
+          // Apply atomic capacity increments ONLY for newly inserted allocations
+          const insertedAppIds = new Set(insertedRes.rows.map((r) => r.application_id));
+          if (insertedAppIds.size > 0) {
+            const deltaMap = new Map<
+              string,
+              { centreId: string; shiftId: string; addedGeneral: number; addedAccessible: number }
+            >();
+            for (const assignment of result.assignments) {
+              if (!insertedAppIds.has(assignment.applicationId)) continue;
+              const slotKey = `${assignment.centreId}:${assignment.shiftId}`;
+              const curr = deltaMap.get(slotKey) ?? {
+                centreId: assignment.centreId,
+                shiftId: assignment.shiftId,
+                addedGeneral: 0,
+                addedAccessible: 0,
+              };
+              if (assignment.isAccessibleSeat) curr.addedAccessible += 1;
+              else curr.addedGeneral += 1;
+              deltaMap.set(slotKey, curr);
+            }
+            const realDeltas = Array.from(deltaMap.values());
+            if (realDeltas.length > 0) {
+              await client.query(
+                `UPDATE examination.centre_shift_capacities csc
+                 SET allocated_general = csc.allocated_general + d.add_gen,
+                     allocated_accessible = csc.allocated_accessible + d.add_acc
+                 FROM UNNEST($1::uuid[], $2::uuid[], $3::int[], $4::int[])
+                   AS d(centre_id, shift_id, add_gen, add_acc)
+                 WHERE csc.centre_id = d.centre_id AND csc.shift_id = d.shift_id`,
+                [
+                  realDeltas.map((d) => d.centreId),
+                  realDeltas.map((d) => d.shiftId),
+                  realDeltas.map((d) => d.addedGeneral),
+                  realDeltas.map((d) => d.addedAccessible),
+                ],
+              );
+            }
           }
 
           const lastItem = batchCandidates[batchCandidates.length - 1]!;
@@ -258,7 +280,7 @@ export class AllocationWorkerProcessor {
 
           await client.query(
             `UPDATE examination.allocation_runs
-             SET last_processed_index = $2,
+             SET last_processed_index = GREATEST(last_processed_index, $2),
                  last_application_id = $3::uuid
              WHERE id = $1::uuid`,
             [runId, nextProcessedIndex, lastItem.applicationId],

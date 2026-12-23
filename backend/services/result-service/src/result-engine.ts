@@ -69,6 +69,7 @@ export class ResultService {
     const nowIso = this.clock.now().toISOString();
 
     return withTransaction(this.pool, async (client) => {
+      await client.query(`SELECT pg_advisory_xact_lock(7107001)`);
       const ruleVerRes = await client.query<{ max_ver: number }>(
         `SELECT COALESCE(MAX(version), 0)::int AS max_ver FROM result.normalisation_rules`,
       );
@@ -214,6 +215,13 @@ export class ResultService {
           alreadyPublished: true,
         };
       }
+      if (rev.status === 'SUPERSEDED') {
+        throw new ResultDomainError(
+          409,
+          'REVISION_SUPERSEDED',
+          'Superseded revisions cannot be re-published; draft a new revision instead.',
+        );
+      }
 
       if (requiredShifts.length > 0) {
         const gatesRes = await client.query<{ shift_code: string; state: string }>(
@@ -300,6 +308,14 @@ export class ResultService {
         alreadyPublished: false,
       };
     });
+
+    if (this.redis) {
+      try {
+        await this.redis.set('result:active_revision', String(out.revisionNumber), 'EX', 60);
+      } catch {
+        // Non-fatal: PostgreSQL remains authoritative
+      }
+    }
 
     this.onOutboxQueued?.();
     return out;
@@ -399,18 +415,41 @@ export class ResultService {
    * Candidate result lookup — cache-aside Redis with PostgreSQL authority (Correction #9 + Scenario 12).
    * Strictly enforces publishedAt <= clock.now() so results are NEVER visible pre-schedule!
    */
+  private readonly inFlightLookups = new Map<string, Promise<Record<string, unknown>>>();
+
   async getCandidateResult(candidateId: string) {
     const now = this.clock.now();
+    let revision: number | null = null;
 
-    // Revision lookup keeps cache keys immutable across publication changes. Old keys
-    // expire naturally, so publication never needs a blocking Redis KEYS/DEL sweep.
-    const publishedRevision = await this.pool.query<{ revision_number: number }>(
-      `SELECT revision_number FROM result.result_revisions
-       WHERE status = 'PUBLISHED' AND published_at <= $1::timestamptz
-       ORDER BY revision_number DESC LIMIT 1`,
-      [now.toISOString()],
-    );
-    const revision = publishedRevision.rows[0]?.revision_number ?? 0;
+    if (this.redis) {
+      try {
+        const cachedRev = await this.redis.get('result:active_revision');
+        if (cachedRev !== null) {
+          const parsedRev = Number(cachedRev);
+          if (Number.isInteger(parsedRev) && parsedRev >= 0) revision = parsedRev;
+        }
+      } catch {
+        // Fall back to PostgreSQL
+      }
+    }
+
+    if (revision === null) {
+      const publishedRevision = await this.pool.query<{ revision_number: number }>(
+        `SELECT revision_number FROM result.result_revisions
+         WHERE status = 'PUBLISHED' AND published_at <= $1::timestamptz
+         ORDER BY revision_number DESC LIMIT 1`,
+        [now.toISOString()],
+      );
+      revision = publishedRevision.rows[0]?.revision_number ?? 0;
+      if (this.redis) {
+        try {
+          await this.redis.set('result:active_revision', String(revision), 'EX', 30);
+        } catch {
+          // Non-fatal
+        }
+      }
+    }
+
     const cacheKey = `result:rev:${revision}:cand:${candidateId}`;
 
     if (this.redis) {
@@ -430,6 +469,21 @@ export class ResultService {
       }
     }
 
+    const existingFlight = this.inFlightLookups.get(cacheKey);
+    if (existingFlight) {
+      return existingFlight;
+    }
+
+    const loadPromise = this.fetchCandidateResultFromDb(candidateId, cacheKey, now);
+    this.inFlightLookups.set(cacheKey, loadPromise);
+    try {
+      return await loadPromise;
+    } finally {
+      this.inFlightLookups.delete(cacheKey);
+    }
+  }
+
+  private async fetchCandidateResultFromDb(candidateId: string, cacheKey: string, now: Date) {
     const res = await this.pool.query<{
       application_id: string;
       application_no: string;
