@@ -11,3 +11,5 @@ allowBuilds:
   esbuild: true
   prisma: true
 injectWorkspacePackages: true
+syncInjectedDepsAfterScripts:
+  - build
