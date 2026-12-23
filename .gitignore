@@ -5,7 +5,7 @@ build/
 coverage/
 src/generated/
 **/src/generated/
-.tsbuildinfo
+*.tsbuildinfo
 *.log
 pnpm-debug.log*
 
