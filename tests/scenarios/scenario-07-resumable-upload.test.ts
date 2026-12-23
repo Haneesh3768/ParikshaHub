@@ -1,3 +1,4 @@
+import { truncateAsMigrator } from '../helpers/db-admin.js';
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPgPool } from '@pariksha/database';
@@ -30,7 +31,7 @@ describe('Scenario 7 — Scanning Batch Breaks Halfway, Resumes & Re-Uploads Wit
   const worker = new ScanningWorkerProcessor(pool, storage, clock, logger, metrics);
 
   beforeAll(async () => {
-    await pool.query(`
+    await truncateAsMigrator(`
       TRUNCATE TABLE
         scanning.manual_review_items,
         scanning.answer_sheets,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
+  App,
   Button,
   Card,
   Col,
@@ -11,7 +12,6 @@ import {
   Table,
   Tag,
   Typography,
-  message,
 } from 'antd';
 import {
   CheckCircleOutlined,
@@ -19,6 +19,7 @@ import {
   ExclamationCircleOutlined,
   ReloadOutlined,
 } from '@ant-design/icons';
+import { ApiError, apiRequest } from '../../shared/api/client';
 import type { AuthSession } from '../../types';
 
 const { Text } = Typography;
@@ -69,6 +70,7 @@ const TINY_PNG_B64 =
   'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAACklEQVR4nGMAAQAABQABDQottAAAAABJRU5ErkJggg==';
 
 export function ScanningAttendancePanel({ session }: { session: AuthSession | null }) {
+  const { message } = App.useApp();
   const [batches, setBatches] = useState<BatchRow[]>([]);
   const [reviews, setReviews] = useState<ReviewRow[]>([]);
   const [reconciliations, setReconciliations] = useState<ReconciliationRow[]>([]);
@@ -91,23 +93,23 @@ export function ScanningAttendancePanel({ session }: { session: AuthSession | nu
     if (!session || !canAccess) return;
     setLoading(true);
     try {
-      const res = await fetch('/api/v1/admin/scanning/overview', {
-        headers: { Authorization: `Bearer ${session.accessToken}` },
+      const json = await apiRequest<{
+        batches: BatchRow[];
+        manualReviews: ReviewRow[];
+        reconciliations: ReconciliationRow[];
+        sheetStatusCounts: Record<string, number>;
+        sheets?: SheetRow[];
+      }>('/api/v1/admin/scanning/overview', { token: session.accessToken });
+      setBatches(json.batches ?? []);
+      setReviews(json.manualReviews ?? []);
+      setReconciliations(json.reconciliations ?? []);
+      setSheets(json.sheets ?? []);
+      setCounts(json.sheetStatusCounts ?? {});
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof ApiError ? err.message : 'Failed to load scanning overview.',
       });
-      if (res.ok) {
-        const json = (await res.json()) as {
-          batches: BatchRow[];
-          manualReviews: ReviewRow[];
-          reconciliations: ReconciliationRow[];
-          sheetStatusCounts: Record<string, number>;
-          sheets?: SheetRow[];
-        };
-        setBatches(json.batches ?? []);
-        setReviews(json.manualReviews ?? []);
-        setReconciliations(json.reconciliations ?? []);
-        setSheets(json.sheets ?? []);
-        setCounts(json.sheetStatusCounts ?? {});
-      }
     } finally {
       setLoading(false);
     }
@@ -121,42 +123,38 @@ export function ScanningAttendancePanel({ session }: { session: AuthSession | nu
     if (!session) return;
     setLoading(true);
     setNotice(null);
-    const headers = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${session.accessToken}`,
-    };
+    const token = session.accessToken;
     try {
       const code = `BAT-DEMO-${Date.now().toString().slice(-5)}`;
-      const bRes = await fetch('/api/v1/admin/scanning/batches', {
+      const bJson = await apiRequest<{ batch: { id: string } }>('/api/v1/admin/scanning/batches', {
         method: 'POST',
-        headers,
-        body: JSON.stringify({
+        token,
+        body: {
           batchCode: code,
           centreCode: 'CTR-DIST-01-01',
           shiftCode: 'SHIFT-1',
           expectedSheets: 3,
           totalChunks: 2,
-        }),
+        },
       });
-      const bJson = (await bRes.json()) as { batch: { id: string } };
       const batchId = bJson.batch.id;
 
-      await fetch(`/api/v1/admin/scanning/batches/${batchId}/chunks`, {
+      await apiRequest(`/api/v1/admin/scanning/batches/${batchId}/chunks`, {
         method: 'POST',
-        headers,
-        body: JSON.stringify({ chunkIndex: 0, dataBase64: btoa('chunk-zero') }),
+        token,
+        body: { chunkIndex: 0, dataBase64: btoa('chunk-zero') },
       });
-      await fetch(`/api/v1/admin/scanning/batches/${batchId}/chunks`, {
+      await apiRequest(`/api/v1/admin/scanning/batches/${batchId}/chunks`, {
         method: 'POST',
-        headers,
-        body: JSON.stringify({ chunkIndex: 1, dataBase64: btoa('chunk-one') }),
+        token,
+        body: { chunkIndex: 1, dataBase64: btoa('chunk-one') },
       });
 
       // 1 valid PNG, 1 unreadable low-confidence PNG, 1 corrupt byte payload
-      await fetch(`/api/v1/admin/scanning/batches/${batchId}/sheets`, {
+      await apiRequest(`/api/v1/admin/scanning/batches/${batchId}/sheets`, {
         method: 'POST',
-        headers,
-        body: JSON.stringify({
+        token,
+        body: {
           sheetCode: `${code}-S1`,
           applicationId: crypto.randomUUID(),
           candidateId: crypto.randomUUID(),
@@ -165,27 +163,26 @@ export function ScanningAttendancePanel({ session }: { session: AuthSession | nu
           imageBase64: TINY_PNG_B64,
           responsesJson: { '1': 'A', '2': 'B', '3': 'C' },
           omrConfidence: 0.99,
-        }),
+        },
       });
-      await fetch(`/api/v1/admin/scanning/batches/${batchId}/sheets`, {
+      await apiRequest(`/api/v1/admin/scanning/batches/${batchId}/sheets`, {
         method: 'POST',
-        headers,
-        body: JSON.stringify({
+        token,
+        body: {
           sheetCode: `${code}-S2`,
           applicationId: crypto.randomUUID(),
           candidateId: crypto.randomUUID(),
           shiftCode: 'SHIFT-1',
           mimeType: 'image/png',
-          imageBase64:
-            btoa('readable-unreadable-png-placeholder-' + code) + TINY_PNG_B64.slice(0, 0),
+          imageBase64: btoa('readable-unreadable-png-placeholder-' + code),
           responsesJson: null,
           omrConfidence: 0.35,
-        }),
+        },
       });
-      await fetch(`/api/v1/admin/scanning/batches/${batchId}/sheets`, {
+      await apiRequest(`/api/v1/admin/scanning/batches/${batchId}/sheets`, {
         method: 'POST',
-        headers,
-        body: JSON.stringify({
+        token,
+        body: {
           sheetCode: `${code}-S3`,
           applicationId: crypto.randomUUID(),
           candidateId: crypto.randomUUID(),
@@ -194,18 +191,23 @@ export function ScanningAttendancePanel({ session }: { session: AuthSession | nu
           imageBase64: btoa('CORRUPT_HEADER_GARBAGE_' + code),
           responsesJson: { '1': 'A' },
           omrConfidence: 0.95,
-        }),
+        },
       });
-      await fetch(`/api/v1/admin/scanning/batches/${batchId}/ingest`, {
+      await apiRequest(`/api/v1/admin/scanning/batches/${batchId}/ingest`, {
         method: 'POST',
-        headers,
+        token,
       });
 
       setNotice({
         type: 'success',
         text: `Uploaded mixed batch ${code} (1 valid, 1 unreadable, 1 corrupt). Click Refresh after ~1s to inspect isolation.`,
       });
-      setTimeout(() => void loadOverview(), 1200);
+      window.setTimeout(() => void loadOverview(), 1200);
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof ApiError ? `${err.code}: ${err.message}` : 'Demo batch upload failed.',
+      });
     } finally {
       setLoading(false);
     }
@@ -213,66 +215,72 @@ export function ScanningAttendancePanel({ session }: { session: AuthSession | nu
 
   const handleResolveReview = async (reviewId: string) => {
     if (!session) return;
-    const res = await fetch(`/api/v1/admin/scanning/reviews/${reviewId}/resolve`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.accessToken}`,
-      },
-      body: JSON.stringify({
-        decision: 'ACCEPTED',
-        resolutionNote: 'Manually verified bubble sheet in ops console',
-        resolvedResponses: { '1': 'A', '2': 'C', '3': 'B' },
-      }),
-    });
-    if (res.ok) {
+    try {
+      await apiRequest(`/api/v1/admin/scanning/reviews/${reviewId}/resolve`, {
+        method: 'POST',
+        token: session.accessToken,
+        body: {
+          decision: 'ACCEPTED',
+          resolutionNote: 'Manually verified bubble sheet in ops console',
+          resolvedResponses: { '1': 'A', '2': 'C', '3': 'B' },
+        },
+      });
       void message.success('Manual review accepted & sheet ingested!');
       await loadOverview();
-    } else {
-      void message.error('Could not resolve review (requires EXAM_ADMIN / EVALUATION_OFFICER)');
+    } catch (err) {
+      void message.error(
+        err instanceof ApiError
+          ? err.message
+          : 'Could not resolve review (requires EXAM_ADMIN / EVALUATION_OFFICER)',
+      );
     }
   };
 
   const handleReconcile = async () => {
     if (!session) return;
-    const res = await fetch('/api/v1/admin/scanning/reconcile/SHIFT-1', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.accessToken}`,
-      },
-      body: JSON.stringify({ allocatedCount: allocCount }),
-    });
-    const json = await res.json();
-    setNotice({
-      type: res.ok ? 'success' : 'warning',
-      text: `SHIFT-1 Reconciliation: ${json.state} (mismatches=${json.mismatchCount}) ${(json.reasons ?? []).join(' | ')}`,
-    });
-    await loadOverview();
+    try {
+      const json = await apiRequest<{
+        state: string;
+        mismatchCount: number;
+        reasons?: string[];
+      }>('/api/v1/admin/scanning/reconcile/SHIFT-1', {
+        method: 'POST',
+        token: session.accessToken,
+        body: { allocatedCount: allocCount },
+      });
+      setNotice({
+        type: 'success',
+        text: `SHIFT-1 Reconciliation: ${json.state} (mismatches=${json.mismatchCount}) ${(json.reasons ?? []).join(' | ')}`,
+      });
+      await loadOverview();
+    } catch (err) {
+      setNotice({
+        type: 'warning',
+        text: err instanceof ApiError ? `${err.code}: ${err.message}` : 'Reconciliation failed.',
+      });
+      await loadOverview();
+    }
   };
 
   const handleMarkAttendance = async (sheet: SheetRow, status: 'PRESENT' | 'ABSENT') => {
     if (!session) return;
-    const res = await fetch('/api/v1/admin/scanning/attendance', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.accessToken}`,
-      },
-      body: JSON.stringify({
-        applicationId: sheet.application_id,
-        candidateId: sheet.candidate_id,
-        centreCode: sheet.centre_code,
-        shiftCode: sheet.shift_code,
-        status,
-        source: 'OPS_CONSOLE',
-      }),
-    });
-    if (res.ok) {
+    try {
+      await apiRequest('/api/v1/admin/scanning/attendance', {
+        method: 'POST',
+        token: session.accessToken,
+        body: {
+          applicationId: sheet.application_id,
+          candidateId: sheet.candidate_id,
+          centreCode: sheet.centre_code,
+          shiftCode: sheet.shift_code,
+          status,
+          source: 'OPS_CONSOLE',
+        },
+      });
       void message.success(`${sheet.sheet_code} marked ${status}`);
       await loadOverview();
-    } else {
-      void message.error('Failed to record attendance');
+    } catch (err) {
+      void message.error(err instanceof ApiError ? err.message : 'Failed to record attendance.');
     }
   };
 

@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import { EVENT_TYPES } from '@pariksha/contracts';
-import { enqueueOutboxEvent, withTransaction, type Pool } from '@pariksha/database';
+import {
+  enqueueOutboxEvent,
+  withAdvisoryLock,
+  withTransaction,
+  type Pool,
+} from '@pariksha/database';
 import type { Logger, ServiceMetrics } from '@pariksha/observability';
 import type { Clock } from '@pariksha/shared-config';
 import {
@@ -34,6 +39,18 @@ export class AllocationWorkerProcessor {
   ) {}
 
   async processRun(runId: string, options?: AllocationWorkerOptions): Promise<AllocationRunResult> {
+    return withAdvisoryLock(
+      this.pool,
+      'allocation:global',
+      () => this.executeRunLocked(runId, options),
+      { waitMs: 5_000 },
+    );
+  }
+
+  private async executeRunLocked(
+    runId: string,
+    options?: AllocationWorkerOptions,
+  ): Promise<AllocationRunResult> {
     const batchSize = options?.batchSize ?? 5_000;
 
     // 1. Mark run RUNNING and load run metadata

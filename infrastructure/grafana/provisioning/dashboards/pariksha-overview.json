@@ -1,46 +1,70 @@
 {
   "id": null,
   "uid": "pariksha-system-overview",
-  "title": "ParikshaHub — Gateway & System Overview",
+  "title": "ParikshaHub — System & Worker Overview",
   "tags": ["pariksha-hub", "observability"],
   "timezone": "browser",
   "schemaVersion": 39,
-  "version": 1,
+  "version": 2,
   "refresh": "10s",
   "panels": [
     {
       "id": 1,
       "type": "stat",
       "title": "Gateway HTTP Requests Total",
-      "gridPos": { "x": 0, "y": 0, "w": 8, "h": 6 },
+      "gridPos": { "x": 0, "y": 0, "w": 6, "h": 6 },
       "targets": [
         {
-          "expr": "sum(pariksha_http_requests_total)",
-          "legendFormat": "Total Requests"
+          "expr": "sum(pariksha_http_requests_total{service=\"api-gateway\"})",
+          "legendFormat": "Gateway Requests"
         }
       ]
     },
     {
       "id": 2,
-      "type": "timeseries",
-      "title": "HTTP Request Latency p95 (seconds)",
-      "gridPos": { "x": 8, "y": 0, "w": 16, "h": 6 },
+      "type": "stat",
+      "title": "5xx Error Rate (%)",
+      "gridPos": { "x": 6, "y": 0, "w": 6, "h": 6 },
       "targets": [
         {
-          "expr": "histogram_quantile(0.95, sum(rate(pariksha_http_request_duration_seconds_bucket[1m])) by (le, route))",
-          "legendFormat": "p95 {{route}}"
+          "expr": "100 * sum(rate(pariksha_http_requests_total{status=~\"5..\"}[5m])) / clamp_min(sum(rate(pariksha_http_requests_total[5m])), 0.001)",
+          "legendFormat": "5xx %"
         }
       ]
     },
     {
       "id": 3,
       "type": "timeseries",
-      "title": "Outbox & Event Processing Rate",
-      "gridPos": { "x": 0, "y": 6, "w": 24, "h": 6 },
+      "title": "HTTP Request Latency p95 (seconds)",
+      "gridPos": { "x": 12, "y": 0, "w": 12, "h": 6 },
       "targets": [
         {
-          "expr": "sum(rate(pariksha_events_processed_total[1m])) by (event_type, outcome)",
-          "legendFormat": "{{event_type}} ({{outcome}})"
+          "expr": "histogram_quantile(0.95, sum(rate(pariksha_http_request_duration_seconds_bucket[1m])) by (le, service, route))",
+          "legendFormat": "p95 {{service}} {{route}}"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "type": "timeseries",
+      "title": "Event Consumer Processing Rate",
+      "gridPos": { "x": 0, "y": 6, "w": 12, "h": 6 },
+      "targets": [
+        {
+          "expr": "sum(rate(pariksha_events_processed_total[1m])) by (service, event_type, outcome)",
+          "legendFormat": "{{service}} {{event_type}} ({{outcome}})"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "type": "timeseries",
+      "title": "Outbox Publish Rate",
+      "gridPos": { "x": 12, "y": 6, "w": 12, "h": 6 },
+      "targets": [
+        {
+          "expr": "sum(rate(pariksha_outbox_events_published_total[1m])) by (service, event_type)",
+          "legendFormat": "{{service}} {{event_type}}"
         }
       ]
     }

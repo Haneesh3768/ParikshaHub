@@ -103,21 +103,14 @@ describe('Scenario 1 — Payment Gateway Timeout, Duplicate Callbacks & Delayed 
     candExamUrl = startedApp.url;
     servers.push(startedApp.server);
 
-    const simCtrl = createPaymentGatewaySimApp({
-      webhookSecret,
-      defaultCallbackUrl: 'http://127.0.0.1:0/unused',
-      clock,
-      logger,
-    });
-    const startedSim = await startServer(simCtrl.app);
-    simUrl = startedSim.url;
-    servers.push(startedSim.server);
-
     payRelay = new OutboxRelay(payPool, 'payment', rmq, logger, metrics);
+    let simBaseUrl = '';
+    const gwClient = new HttpPaymentGatewayClient('', 2000);
+    Object.defineProperty(gwClient, 'baseUrl', { get: () => simBaseUrl });
     let payCallbackUrl = '';
     const processor = new PaymentProcessor(
       payPrisma,
-      new HttpPaymentGatewayClient(simUrl, 2000),
+      gwClient,
       new HttpApplicationQueryClient(candExamUrl, internalSecret),
       '',
       clock,
@@ -138,6 +131,17 @@ describe('Scenario 1 — Payment Gateway Timeout, Duplicate Callbacks & Delayed 
     payUrl = startedPay.url;
     payCallbackUrl = `${payUrl}/api/v1/payments/webhooks/gateway`;
     servers.push(startedPay.server);
+
+    const simCtrl = createPaymentGatewaySimApp({
+      webhookSecret,
+      defaultCallbackUrl: payCallbackUrl,
+      clock,
+      logger,
+    });
+    const startedSim = await startServer(simCtrl.app);
+    simUrl = startedSim.url;
+    simBaseUrl = simUrl;
+    servers.push(startedSim.server);
 
     appPayConsumer = new IdempotentConsumer({
       pool: appPool,
@@ -216,10 +220,14 @@ describe('Scenario 1 — Payment Gateway Timeout, Duplicate Callbacks & Delayed 
       })
       .expect(200);
 
+    const validTinyPng = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex',
+    );
     await request(candExamUrl)
       .post(`/api/v1/candidates/${candidateId}/photo`)
       .set('Authorization', `Bearer ${token}`)
-      .attach('file', Buffer.from('photo-bytes'), {
+      .attach('file', validTinyPng, {
         filename: 's1.png',
         contentType: 'image/png',
       })
@@ -272,8 +280,16 @@ describe('Scenario 1 — Payment Gateway Timeout, Duplicate Callbacks & Delayed 
     expect(retryInitRes.body.paymentIntent.id).toBe(intentId);
     expect(retryInitRes.body.idempotentReplay).toBe(true);
 
-    // 4. Wait for rapid duplicates + 500ms delayed callback + late reversed failure callback
-    await new Promise((r) => setTimeout(r, 900));
+    // 4. Wait deterministically for all 5 simulator callbacks (rapid dupes + 500ms delayed + late reversed failure)
+    const deadline = Date.now() + 4_000;
+    while (Date.now() < deadline) {
+      const ordersRes = await request(simUrl).get('/admin/orders').expect(200);
+      const ord = ordersRes.body.orders.find(
+        (o: { merchantOrderId: string }) => o.merchantOrderId === intentId,
+      );
+      if (ord && ord.callbacksDispatched.length >= 5) break;
+      await new Promise((r) => setTimeout(r, 100));
+    }
     await payRelay.flushOnce();
     await new Promise((r) => setTimeout(r, 400));
 

@@ -77,3 +77,52 @@ export async function withTransaction<T>(
     client.release();
   }
 }
+
+export class AdvisoryLockBusyError extends Error {
+  constructor(public readonly lockName: string) {
+    super(`Distributed advisory lock is currently held by another worker: ${lockName}`);
+    this.name = 'AdvisoryLockBusyError';
+  }
+}
+
+/**
+ * Acquires a non-blocking session-level PostgreSQL advisory lock on a dedicated
+ * connection so multi-replica workers never execute the same job/shift concurrently.
+ * Automatically releases the lock even if the worker throws (and Postgres releases it
+ * automatically on process crash / SIGKILL / socket drop).
+ */
+export async function withAdvisoryLock<T>(
+  pool: Pool,
+  lockName: string,
+  fn: () => Promise<T>,
+  options?: { waitMs?: number },
+): Promise<T> {
+  const client = await pool.connect();
+  const waitMs = options?.waitMs ?? 0;
+  const deadline = Date.now() + waitMs;
+  let acquired = false;
+  try {
+    while (!acquired) {
+      const res = await client.query<{ locked: boolean }>(
+        `SELECT pg_try_advisory_lock(hashtextextended($1, 0)) AS locked`,
+        [lockName],
+      );
+      acquired = Boolean(res.rows[0]?.locked);
+      if (acquired) break;
+      if (Date.now() >= deadline) {
+        throw new AdvisoryLockBusyError(lockName);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+    return await fn();
+  } finally {
+    if (acquired) {
+      try {
+        await client.query(`SELECT pg_advisory_unlock(hashtextextended($1, 0))`, [lockName]);
+      } catch {
+        // Connection dropped; Postgres automatically releases session advisory locks.
+      }
+    }
+    client.release();
+  }
+}

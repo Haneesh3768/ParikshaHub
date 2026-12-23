@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, Col, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
 import { CalculatorOutlined, ReloadOutlined } from '@ant-design/icons';
+import { ApiError, apiRequest } from '../../shared/api/client';
 import type { AuthSession } from '../../types';
 
 const { Text } = Typography;
@@ -42,21 +43,21 @@ export function ScoringAnswerKeysPanel({ session }: { session: AuthSession | nul
     if (!session || !canAccess) return;
     setLoading(true);
     try {
-      const res = await fetch('/api/v1/admin/scoring/overview', {
-        headers: { Authorization: `Bearer ${session.accessToken}` },
+      const json = await apiRequest<{
+        answerKeys: AnswerKeyRow[];
+        jobs: ScoringJobRow[];
+        objectionCounts: Record<string, number>;
+        activeScoreCounts: Record<string, number>;
+      }>('/api/v1/admin/scoring/overview', { token: session.accessToken });
+      setKeys(json.answerKeys ?? []);
+      setJobs(json.jobs ?? []);
+      setObjCounts(json.objectionCounts ?? {});
+      setScoreCounts(json.activeScoreCounts ?? {});
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof ApiError ? err.message : 'Failed to load scoring overview.',
       });
-      if (res.ok) {
-        const json = (await res.json()) as {
-          answerKeys: AnswerKeyRow[];
-          jobs: ScoringJobRow[];
-          objectionCounts: Record<string, number>;
-          activeScoreCounts: Record<string, number>;
-        };
-        setKeys(json.answerKeys ?? []);
-        setJobs(json.jobs ?? []);
-        setObjCounts(json.objectionCounts ?? {});
-        setScoreCounts(json.activeScoreCounts ?? {});
-      }
     } finally {
       setLoading(false);
     }
@@ -70,10 +71,6 @@ export function ScoringAnswerKeysPanel({ session }: { session: AuthSession | nul
     if (!session) return;
     setLoading(true);
     setNotice(null);
-    const headers = {
-      'Content-Type': 'application/json',
-      Authorization: `Bearer ${session.accessToken}`,
-    };
     try {
       const entries = Array.from({ length: 10 }, (_, idx) => {
         const q = idx + 1;
@@ -83,49 +80,51 @@ export function ScoringAnswerKeysPanel({ session }: { session: AuthSession | nul
         const opt = keyType === 'REVISED' && q <= 3 ? 'B' : 'A';
         return { questionNumber: q, correctOption: opt, isDropped: false };
       });
-      const kRes = await fetch('/api/v1/admin/scoring/answer-keys', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          shiftCode: 'SHIFT-1',
-          keyType,
-          entries,
-          notes:
-            keyType === 'REVISED'
-              ? 'Changed Q1-Q3 to B and dropped Q4 (+1 all candidates)'
-              : 'Initial provisional answer key (+1 / -0.25 / 0 / +1 dropped)',
-        }),
-      });
-      const kJson = (await kRes.json()) as {
-        id?: string;
-        version?: number;
-        error?: { message: string };
-      };
-      if (!kRes.ok || !kJson.id) {
-        setNotice({ type: 'error', text: kJson.error?.message ?? 'Failed to publish key' });
-        return;
+      const kJson = await apiRequest<{ id: string; version: number }>(
+        '/api/v1/admin/scoring/answer-keys',
+        {
+          method: 'POST',
+          token: session.accessToken,
+          body: {
+            shiftCode: 'SHIFT-1',
+            keyType,
+            entries,
+            notes:
+              keyType === 'REVISED'
+                ? 'Changed Q1-Q3 to B and dropped Q4 (+1 all candidates)'
+                : 'Initial provisional answer key (+1 / -0.25 / 0 / +1 dropped)',
+          },
+        },
+      );
+      try {
+        const jJson = await apiRequest<{ jobId: string; totalSheets: number }>(
+          '/api/v1/admin/scoring/jobs',
+          {
+            method: 'POST',
+            token: session.accessToken,
+            body: {
+              shiftCode: 'SHIFT-1',
+              answerKeyId: kJson.id,
+              jobMode: keyType === 'REVISED' ? 'RESCORE_REVISED_KEY' : 'INITIAL',
+            },
+          },
+        );
+        setNotice({
+          type: 'success',
+          text: `Published ${keyType} Key v${kJson.version} & queued job ${jJson.jobId} (${jJson.totalSheets} sheets)`,
+        });
+      } catch (jobErr) {
+        setNotice({
+          type: 'error',
+          text: `Published key v${kJson.version}, job skipped: ${jobErr instanceof ApiError ? jobErr.message : 'no sheets yet'}`,
+        });
       }
-      const jRes = await fetch('/api/v1/admin/scoring/jobs', {
-        method: 'POST',
-        headers,
-        body: JSON.stringify({
-          shiftCode: 'SHIFT-1',
-          answerKeyId: kJson.id,
-          jobMode: keyType === 'REVISED' ? 'RESCORE_REVISED_KEY' : 'INITIAL',
-        }),
-      });
-      const jJson = (await jRes.json()) as {
-        jobId?: string;
-        totalSheets?: number;
-        error?: { message: string };
-      };
+      window.setTimeout(() => void loadOverview(), 1000);
+    } catch (err) {
       setNotice({
-        type: jRes.ok ? 'success' : 'error',
-        text: jRes.ok
-          ? `Published ${keyType} Key v${kJson.version} & queued job ${jJson.jobId} (${jJson.totalSheets} sheets)`
-          : `Published key v${kJson.version}, job skipped: ${jJson.error?.message ?? 'no sheets yet'}`,
+        type: 'error',
+        text: err instanceof ApiError ? err.message : 'Failed to publish key.',
       });
-      setTimeout(() => void loadOverview(), 1000);
     } finally {
       setLoading(false);
     }
@@ -144,7 +143,15 @@ export function ScoringAnswerKeysPanel({ session }: { session: AuthSession | nul
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      {notice ? <Alert type={notice.type} showIcon closable message={notice.text} /> : null}
+      {notice ? (
+        <Alert
+          type={notice.type}
+          showIcon
+          closable
+          onClose={() => setNotice(null)}
+          message={notice.text}
+        />
+      ) : null}
       <Row gutter={[16, 16]}>
         <Col xs={24} md={6}>
           <Card size="small">

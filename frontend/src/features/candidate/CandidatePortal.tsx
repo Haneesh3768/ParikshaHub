@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
+  App,
   Button,
   Card,
   Checkbox,
@@ -18,7 +19,6 @@ import {
   Tag,
   Typography,
   Upload,
-  message,
 } from 'antd';
 import {
   CheckCircleOutlined,
@@ -26,6 +26,7 @@ import {
   ReloadOutlined,
   UploadOutlined,
 } from '@ant-design/icons';
+import { ApiError, apiRequest } from '../../shared/api/client';
 import type {
   ApplicationData,
   AuthSession,
@@ -43,6 +44,7 @@ interface CandidatePortalProps {
 }
 
 export function CandidatePortal({ session, onAuthenticated }: CandidatePortalProps) {
+  const { message } = App.useApp();
   const [authMode, setAuthMode] = useState<'login' | 'register'>('register');
   const [authBusy, setAuthBusy] = useState(false);
 
@@ -95,11 +97,8 @@ export function CandidatePortal({ session, onAuthenticated }: CandidatePortalPro
 
   const loadReferenceData = useCallback(async () => {
     try {
-      const res = await fetch('/api/v1/applications/reference-data');
-      if (res.ok) {
-        const json = (await res.json()) as ReferenceData;
-        setRefData(json);
-      }
+      const json = await apiRequest<ReferenceData>('/api/v1/applications/reference-data');
+      setRefData(json);
     } catch {
       // ignore initial offline error
     }
@@ -107,56 +106,59 @@ export function CandidatePortal({ session, onAuthenticated }: CandidatePortalPro
 
   const refreshCandidateData = useCallback(async () => {
     if (!candidateId || !session) return;
-    try {
-      const [profRes, appsRes, payRes, allocRes, cardsRes] = await Promise.all([
-        fetch(`/api/v1/candidates/${candidateId}/profile`, { headers: authHeaders() }),
-        fetch(`/api/v1/candidates/${candidateId}/applications`, { headers: authHeaders() }),
-        fetch(`/api/v1/candidates/${candidateId}/payments`, { headers: authHeaders() }),
-        fetch(`/api/v1/candidates/${candidateId}/allocation`, { headers: authHeaders() }),
-        fetch(`/api/v1/candidates/${candidateId}/admit-cards`, { headers: authHeaders() }),
-      ]);
+    const token = session.accessToken;
+    const [profOut, appsOut, payOut, allocOut, cardsOut] = await Promise.allSettled([
+      apiRequest<{
+        profile: CandidateProfileData | null;
+        documents: CandidateDocumentData[];
+        photoUrl: string | null;
+      }>(`/api/v1/candidates/${candidateId}/profile`, { token }),
+      apiRequest<{ applications: ApplicationData[] }>(
+        `/api/v1/candidates/${candidateId}/applications`,
+        { token },
+      ),
+      apiRequest<{ payments: PaymentIntentData[] }>(`/api/v1/candidates/${candidateId}/payments`, {
+        token,
+      }),
+      apiRequest<{ activeAllocation: typeof allocation }>(
+        `/api/v1/candidates/${candidateId}/allocation`,
+        { token },
+      ),
+      apiRequest<{ history: typeof admitCards }>(`/api/v1/candidates/${candidateId}/admit-cards`, {
+        token,
+      }),
+    ]);
 
-      if (profRes.ok) {
-        const data = (await profRes.json()) as {
-          profile: CandidateProfileData | null;
-          documents: CandidateDocumentData[];
-          photoUrl: string | null;
-        };
-        setProfile(data.profile);
-        setDocuments(data.documents ?? []);
-        setPhotoUrl(data.photoUrl);
-        if (data.profile) {
-          profileForm.setFieldsValue({
-            fullName: data.profile.fullName,
-            dob: data.profile.dob.slice(0, 10),
-            gender: data.profile.gender,
-            category: data.profile.category,
-            isPwd: data.profile.isPwd,
-            groundFloor: Boolean(data.profile.accessibilityNeeds?.groundFloor),
-            scribeExtraTime: Boolean(data.profile.accessibilityNeeds?.scribeExtraTime),
-          });
-        }
+    if (profOut.status === 'fulfilled') {
+      const data = profOut.value;
+      setProfile(data.profile);
+      setDocuments(data.documents ?? []);
+      setPhotoUrl(data.photoUrl);
+      if (data.profile) {
+        profileForm.setFieldsValue({
+          fullName: data.profile.fullName,
+          dob: data.profile.dob.slice(0, 10),
+          gender: data.profile.gender,
+          category: data.profile.category,
+          isPwd: data.profile.isPwd,
+          groundFloor: Boolean(data.profile.accessibilityNeeds?.groundFloor),
+          scribeExtraTime: Boolean(data.profile.accessibilityNeeds?.scribeExtraTime),
+        });
       }
-      if (appsRes.ok) {
-        const data = (await appsRes.json()) as { applications: ApplicationData[] };
-        setApplications(data.applications ?? []);
-      }
-      if (payRes.ok) {
-        const data = (await payRes.json()) as { payments: PaymentIntentData[] };
-        setPayments(data.payments ?? []);
-      }
-      if (allocRes.ok) {
-        const data = (await allocRes.json()) as { activeAllocation: typeof allocation };
-        setAllocation(data.activeAllocation ?? null);
-      }
-      if (cardsRes.ok) {
-        const data = (await cardsRes.json()) as { history: typeof admitCards };
-        setAdmitCards(data.history ?? []);
-      }
-    } catch {
-      // ignore transient network errors
     }
-  }, [authHeaders, candidateId, profileForm, session]);
+    if (appsOut.status === 'fulfilled') {
+      setApplications(appsOut.value.applications ?? []);
+    }
+    if (payOut.status === 'fulfilled') {
+      setPayments(payOut.value.payments ?? []);
+    }
+    if (allocOut.status === 'fulfilled') {
+      setAllocation(allocOut.value.activeAllocation ?? null);
+    }
+    if (cardsOut.status === 'fulfilled') {
+      setAdmitCards(cardsOut.value.history ?? []);
+    }
+  }, [candidateId, profileForm, session]);
 
   useEffect(() => {
     void loadReferenceData();
@@ -170,19 +172,13 @@ export function CandidatePortal({ session, onAuthenticated }: CandidatePortalPro
     setAuthBusy(true);
     try {
       const endpoint = authMode === 'register' ? '/api/v1/auth/register' : '/api/v1/auth/login';
-      const res = await fetch(endpoint, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(values),
-      });
-      const json = (await res.json()) as {
+      const json = await apiRequest<{
         accessToken?: string;
         claims?: AuthSession['claims'];
         candidate?: { email: string };
-        error?: { message: string };
-      };
-      if (!res.ok || !json.accessToken || !json.claims) {
-        void message.error(json.error?.message ?? `Auth failed (HTTP ${res.status})`);
+      }>(endpoint, { method: 'POST', body: values });
+      if (!json.accessToken || !json.claims) {
+        void message.error('Authentication response was incomplete.');
         return;
       }
       onAuthenticated({
@@ -193,6 +189,8 @@ export function CandidatePortal({ session, onAuthenticated }: CandidatePortalPro
       void message.success(
         authMode === 'register' ? 'Candidate registered & signed in!' : 'Signed in!',
       );
+    } catch (err) {
+      void message.error(err instanceof ApiError ? err.message : 'Authentication failed.');
     } finally {
       setAuthBusy(false);
     }
@@ -207,13 +205,13 @@ export function CandidatePortal({ session, onAuthenticated }: CandidatePortalPro
     groundFloor?: boolean;
     scribeExtraTime?: boolean;
   }) => {
-    if (!candidateId) return;
+    if (!candidateId || !session) return;
     setBusyAction(true);
     try {
-      const res = await fetch(`/api/v1/candidates/${candidateId}/profile`, {
+      await apiRequest(`/api/v1/candidates/${candidateId}/profile`, {
         method: 'PUT',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({
+        token: session.accessToken,
+        body: {
           fullName: values.fullName,
           dob: values.dob,
           gender: values.gender,
@@ -223,15 +221,12 @@ export function CandidatePortal({ session, onAuthenticated }: CandidatePortalPro
             groundFloor: Boolean(values.groundFloor),
             scribeExtraTime: Boolean(values.scribeExtraTime),
           },
-        }),
+        },
       });
-      const json = await res.json();
-      if (!res.ok) {
-        void message.error(json.error?.message ?? 'Failed to save profile');
-        return;
-      }
       void message.success('Profile saved!');
       await refreshCandidateData();
+    } catch (err) {
+      void message.error(err instanceof ApiError ? err.message : 'Failed to save profile.');
     } finally {
       setBusyAction(false);
     }
@@ -242,7 +237,7 @@ export function CandidatePortal({ session, onAuthenticated }: CandidatePortalPro
     file: File,
     docType?: string,
   ): Promise<boolean> => {
-    if (!candidateId) return false;
+    if (!candidateId || !session) return false;
     setBusyAction(true);
     try {
       const formData = new FormData();
@@ -250,18 +245,15 @@ export function CandidatePortal({ session, onAuthenticated }: CandidatePortalPro
         formData.append('docType', docType);
       }
       formData.append('file', file);
-      const res = await fetch(`/api/v1/candidates/${candidateId}/${kind}`, {
+      await apiRequest(`/api/v1/candidates/${candidateId}/${kind}`, {
         method: 'POST',
-        headers: authHeaders(),
+        token: session.accessToken,
         body: formData,
       });
-      const json = await res.json();
-      if (!res.ok) {
-        void message.error(json.error?.message ?? `Upload failed (${res.status})`);
-        return false;
-      }
-      void message.success(kind === 'photo' ? 'Photo uploaded to MinIO!' : `${docType} uploaded!`);
+      void message.success(kind === 'photo' ? 'Photograph uploaded!' : `${docType} uploaded!`);
       await refreshCandidateData();
+    } catch (err) {
+      void message.error(err instanceof ApiError ? err.message : 'Asset upload failed.');
     } finally {
       setBusyAction(false);
     }
@@ -274,73 +266,65 @@ export function CandidatePortal({ session, onAuthenticated }: CandidatePortalPro
     district3: string;
     departmentPreferences: string[];
   }) => {
-    if (!candidateId) return;
+    if (!candidateId || !session) return;
     setBusyAction(true);
     try {
-      const res = await fetch(`/api/v1/candidates/${candidateId}/applications`, {
+      await apiRequest(`/api/v1/candidates/${candidateId}/applications`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({
+        token: session.accessToken,
+        body: {
           districtPreferences: [values.district1, values.district2, values.district3],
           departmentPreferences: values.departmentPreferences,
-        }),
+        },
       });
-      const json = await res.json();
-      if (!res.ok) {
-        void message.error(json.error?.message ?? 'Application submission failed');
-        return;
-      }
       void message.success('Application submitted!');
       await refreshCandidateData();
+    } catch (err) {
+      void message.error(err instanceof ApiError ? err.message : 'Application submission failed.');
     } finally {
       setBusyAction(false);
     }
   };
 
   const handleInitiatePayment = async (applicationId: string) => {
+    if (!session) return;
     setBusyAction(true);
     setLastPaymentNotice(null);
     try {
-      const res = await fetch('/api/v1/payments/initiate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json', ...authHeaders() },
-        body: JSON.stringify({ applicationId }),
-      });
-      const json = (await res.json()) as {
-        message?: string;
-        idempotentReplay?: boolean;
-        error?: { message: string };
-      };
-      if (!res.ok && res.status !== 202) {
-        void message.error(json.error?.message ?? `Payment initiation failed (${res.status})`);
-        return;
-      }
+      const json = await apiRequest<{ message?: string; idempotentReplay?: boolean }>(
+        '/api/v1/payments/initiate',
+        {
+          method: 'POST',
+          token: session.accessToken,
+          body: { applicationId },
+        },
+      );
       setLastPaymentNotice(
-        `HTTP ${res.status} — ${json.message ?? 'Payment requested'}${
+        `${json.message ?? 'Payment requested'}${
           json.idempotentReplay ? ' (Idempotent Replay)' : ''
         }`,
       );
       await refreshCandidateData();
-      setTimeout(() => void refreshCandidateData(), 800);
+      window.setTimeout(() => void refreshCandidateData(), 800);
+    } catch (err) {
+      void message.error(err instanceof ApiError ? err.message : 'Payment initiation failed.');
     } finally {
       setBusyAction(false);
     }
   };
 
   const handleReconcile = async (intentId: string) => {
+    if (!session) return;
     setBusyAction(true);
     try {
-      const res = await fetch(`/api/v1/payments/${intentId}/reconcile`, {
-        method: 'POST',
-        headers: authHeaders(),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        void message.error(json.error?.message ?? 'Reconcile failed');
-        return;
-      }
+      const json = await apiRequest<{ outcomeState: string }>(
+        `/api/v1/payments/${intentId}/reconcile`,
+        { method: 'POST', token: session.accessToken },
+      );
       void message.info(`Reconcile result: ${json.outcomeState}`);
       await refreshCandidateData();
+    } catch (err) {
+      void message.error(err instanceof ApiError ? err.message : 'Reconcile failed.');
     } finally {
       setBusyAction(false);
     }
@@ -621,7 +605,27 @@ export function CandidatePortal({ session, onAuthenticated }: CandidatePortalPro
                       <Form.Item
                         name={field}
                         label={`District #${idx + 1}`}
-                        rules={[{ required: true }]}
+                        dependencies={['district1', 'district2', 'district3']}
+                        rules={[
+                          { required: true, message: 'Select a district.' },
+                          ({ getFieldValue }) => ({
+                            validator(_, value: string | undefined) {
+                              if (!value) return Promise.resolve();
+                              const picks = [
+                                getFieldValue('district1') as string | undefined,
+                                getFieldValue('district2') as string | undefined,
+                                getFieldValue('district3') as string | undefined,
+                              ].filter(Boolean);
+                              const occurrences = picks.filter((p) => p === value).length;
+                              if (occurrences > 1) {
+                                return Promise.reject(
+                                  new Error('Please select 3 distinct district preferences.'),
+                                );
+                              }
+                              return Promise.resolve();
+                            },
+                          }),
+                        ]}
                       >
                         <Select
                           options={refData.districts.map((d) => ({
@@ -697,7 +701,17 @@ export function CandidatePortal({ session, onAuthenticated }: CandidatePortalPro
                   type="success"
                   showIcon
                   icon={<CheckCircleOutlined />}
-                  message="Payment Confirmed! Application is eligible for examination centre allocation."
+                  message={
+                    currentApp.calculatedFeePaise === 0
+                      ? 'Fee waiver applied (₹0.00). Application is confirmed for centre allocation.'
+                      : 'Payment Confirmed! Application is eligible for examination centre allocation.'
+                  }
+                />
+              ) : currentApp && currentApp.calculatedFeePaise === 0 ? (
+                <Alert
+                  type="info"
+                  showIcon
+                  message="Eligible fee waiver (₹0.00) — no payment required."
                 />
               ) : (
                 <Text type="secondary">Submit an application first to initiate payment.</Text>
@@ -829,7 +843,7 @@ export function CandidatePortal({ session, onAuthenticated }: CandidatePortalPro
                             a.href = url;
                             a.download = `${row.card_number}.pdf`;
                             a.click();
-                            URL.revokeObjectURL(url);
+                            window.setTimeout(() => URL.revokeObjectURL(url), 1000);
                             await refreshCandidateData();
                           })();
                         }}
@@ -839,8 +853,18 @@ export function CandidatePortal({ session, onAuthenticated }: CandidatePortalPro
                       <Button
                         size="small"
                         onClick={() => {
-                          void navigator.clipboard?.writeText(row.qrToken);
-                          void message.success('Signed QR token copied!');
+                          void (async () => {
+                            if (!navigator.clipboard) {
+                              void message.error('Clipboard API unavailable in this browser.');
+                              return;
+                            }
+                            try {
+                              await navigator.clipboard.writeText(row.qrToken);
+                              void message.success('Signed QR token copied!');
+                            } catch {
+                              void message.error('Failed to copy QR token.');
+                            }
+                          })();
                         }}
                       >
                         Copy QR Token

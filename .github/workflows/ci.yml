@@ -21,11 +21,10 @@ jobs:
           node-version: 22
           cache: pnpm
       - run: pnpm install --frozen-lockfile
-      - name: Build contracts before dependent packages
-        run: pnpm --filter @pariksha/contracts build
       - run: pnpm build
       - run: pnpm lint
       - run: pnpm typecheck
+      - run: pnpm format:check
       - run: pnpm test:unit
 
   integration:
@@ -65,19 +64,20 @@ jobs:
         env:
           PGPASSWORD: ci_admin_password
         run: psql -h localhost -p 5433 -U pariksha_admin -d pariksha_hub -f infrastructure/postgres/init-schemas.sql
-      - name: Start MinIO
+      - name: Start MinIO (Chainguard image — Docker Hub minio/minio is deprecated)
         run: |
           docker run -d --name ci-minio -p 9000:9000 -p 9001:9001 \
+            -e HOME=/tmp \
             -e MINIO_ROOT_USER=pariksha_minio -e MINIO_ROOT_PASSWORD=ci_minio_password \
             cgr.dev/chainguard/minio:latest server /data --console-address :9001
-          for i in {1..30}; do curl -fsS http://localhost:9000/minio/health/ready && break || sleep 2; done
+          for i in $(seq 1 30); do curl -fsS http://localhost:9000/minio/health/ready && break || sleep 2; done
       - name: Create test buckets
         run: |
-          docker run --rm --network host --entrypoint /bin/sh cgr.dev/chainguard/minio:latest -c '
-            mc alias set ci http://localhost:9000 pariksha_minio ci_minio_password &&
-            mc mb --ignore-existing ci/pariksha-docs &&
-            mc mb --ignore-existing ci/pariksha-cards &&
-            mc mb --ignore-existing ci/pariksha-sheets
+          docker run --rm --network host -e HOME=/tmp --entrypoint /bin/sh cgr.dev/chainguard/minio:latest -c '
+            mc --config-dir /tmp/.mc alias set ci http://localhost:9000 pariksha_minio ci_minio_password &&
+            mc --config-dir /tmp/.mc mb --ignore-existing ci/pariksha-docs &&
+            mc --config-dir /tmp/.mc mb --ignore-existing ci/pariksha-cards &&
+            mc --config-dir /tmp/.mc mb --ignore-existing ci/pariksha-sheets
           '
       - name: Generate Prisma clients and deploy migrations
         env:
@@ -126,3 +126,12 @@ jobs:
           MINIO_BUCKET_SHEETS: pariksha-sheets
           ENABLE_DEV_AUTH: 'true'
         run: pnpm test:integration
+
+  docker-smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build frontend container
+        run: docker build -f frontend/Dockerfile -t pariksha-web:ci .
+      - name: Build api-gateway container
+        run: docker build -f backend/Dockerfile --build-arg SERVICE_PACKAGE=@pariksha/api-gateway -t pariksha-gateway:ci .

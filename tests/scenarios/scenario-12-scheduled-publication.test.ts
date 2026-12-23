@@ -1,3 +1,4 @@
+import { truncateAsMigrator } from '../helpers/db-admin.js';
 import crypto from 'node:crypto';
 import { Redis } from 'ioredis';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -19,7 +20,7 @@ describe('Scenario 12 — Scheduled Publication Gate & Independent Result Lookup
 
   beforeAll(async () => {
     await redis.connect().catch(() => undefined);
-    await pool.query(`
+    await truncateAsMigrator(`
       TRUNCATE TABLE
         result.result_read_models,
         result.merit_entries,
@@ -99,8 +100,8 @@ describe('Scenario 12 — Scheduled Publication Gate & Independent Result Lookup
     expect(r2.source).toBe('REDIS_CACHE');
     expect(r2.rawScore).toBe(88.25);
 
-    // Flush Redis key -> lookup seamlessly falls back to PostgreSQL (independent of scoring!)
-    await redis.del(`result:cand:${candId}`).catch(() => undefined);
+    // Flush revision-versioned Redis key -> lookup seamlessly falls back to PostgreSQL (independent of scoring!)
+    await redis.del(`result:rev:1:cand:${candId}`).catch(() => undefined);
     const r3 = await liveService.getCandidateResult(candId);
     expect(r3.source).toBe('POSTGRESQL');
     expect(r3.rank).toBe(1);

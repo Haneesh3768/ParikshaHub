@@ -1,3 +1,4 @@
+import { truncateAsMigrator } from '../helpers/db-admin.js';
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPgPool } from '@pariksha/database';
@@ -23,9 +24,9 @@ describe('Scenario 13 — Rate-Limited SMS With 2% Silent Drops Falls Back to Wh
     async sendSms({ idempotencyKey }) {
       const count = (smsSends.get(idempotencyKey) ?? 0) + 1;
       smsSends.set(idempotencyKey, count);
-      // Deterministically drop ~2% (every 50th hash)
+      // Deterministically drop ~2% (5/256 ≈ 1.95%)
       const byte = crypto.createHash('sha256').update(idempotencyKey).digest()[0] ?? 0;
-      if (byte < 12) droppedKeys.add(idempotencyKey);
+      if (byte < 5) droppedKeys.add(idempotencyKey);
       return { ok: true, providerMessageId: `sms_${idempotencyKey.slice(-6)}` };
     },
     async pollSmsStatus(key) {
@@ -43,7 +44,7 @@ describe('Scenario 13 — Rate-Limited SMS With 2% Silent Drops Falls Back to Wh
   const engine = new NotificationEngine(pool, mockProvider, clock);
 
   beforeAll(async () => {
-    await pool.query(`
+    await truncateAsMigrator(`
       TRUNCATE TABLE
         notification.notification_deliveries,
         notification.department_webhook_deliveries,

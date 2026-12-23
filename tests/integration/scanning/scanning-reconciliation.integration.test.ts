@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPgPool } from '@pariksha/database';
+import { truncateAsMigrator } from '../../helpers/db-admin.js';
 import { createLogger, createServiceMetrics } from '@pariksha/observability';
 import { ScanningWorkerProcessor, SheetObjectStorage } from '@pariksha/scanning-worker';
 import { SystemClock } from '@pariksha/shared-config';
@@ -30,7 +31,7 @@ describe('Scanning & Reconciliation Integration — 3-Way Attendance Reconciliat
   const worker = new ScanningWorkerProcessor(pool, storage, clock, logger, metrics);
 
   beforeAll(async () => {
-    await pool.query(`
+    await truncateAsMigrator(`
       TRUNCATE TABLE
         scanning.manual_review_items,
         scanning.answer_sheets,

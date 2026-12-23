@@ -1,3 +1,4 @@
+import { truncateAsMigrator } from '../helpers/db-admin.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import type { AnswerKeyEntry } from '@pariksha/contracts';
 import { createPgPool } from '@pariksha/database';
@@ -19,7 +20,7 @@ describe('Scenario 10 — Revised Answer Key Changes 3 Answers & Drops 1 Questio
   const worker = new ScoringWorkerProcessor(pool, clock, logger, metrics);
 
   beforeAll(async () => {
-    await pool.query(`
+    await truncateAsMigrator(`
       TRUNCATE TABLE
         scoring.objections,
         scoring.candidate_scores,

@@ -5,6 +5,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AllocationWorkerProcessor } from '@pariksha/allocation-worker';
 import { EVENT_TYPES } from '@pariksha/contracts';
 import { createPgPool } from '@pariksha/database';
+import { truncateAsMigrator } from '../../helpers/db-admin.js';
 import { IdempotentConsumer, OutboxRelay, RabbitMqClient } from '@pariksha/event-utils';
 import { createLogger, createServiceMetrics } from '@pariksha/observability';
 import { SystemClock, loadGatewayEnv } from '@pariksha/shared-config';
@@ -56,7 +57,7 @@ describe('Examination Allocation Integration — Out-of-Order Eligibility, Crash
 
   beforeAll(async () => {
     // Isolate examination schema cleanly before running examination allocation integration suite
-    await examPool.query(`
+    await truncateAsMigrator(`
       TRUNCATE TABLE
         examination.allocations,
         examination.capacity_exceptions,

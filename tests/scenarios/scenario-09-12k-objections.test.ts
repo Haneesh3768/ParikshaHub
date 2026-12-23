@@ -1,3 +1,4 @@
+import { truncateAsMigrator } from '../helpers/db-admin.js';
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPgPool } from '@pariksha/database';
@@ -14,7 +15,7 @@ describe('Scenario 9 — Process 12,000 Objections & Refund Upheld Objections Ex
   const service = new ScoringService(pool, clock);
 
   beforeAll(async () => {
-    await pool.query(`
+    await truncateAsMigrator(`
       TRUNCATE TABLE
         scoring.objections,
         scoring.candidate_scores,

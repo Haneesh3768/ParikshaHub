@@ -13,8 +13,8 @@ ParikshaHub enforces **8 isolated domain schemas (`svc_<domain>` roles) and Rabb
   - `notification-service` (`:4005`) — Delivery state machine, DLR polling & WhatsApp fallback, isolated 40-department webhook retries.
 - **Asynchronous Workers (`backend/workers/`):** `allocation-worker`, `admit-card-worker`, `scanning-worker`, `scoring-worker`.
 - **Failure Simulators (`backend/simulators/`):** `payment-gateway` (`:4101`), `scanning-hub` (`:4102`), `notification-sim` (`:4103`).
-- **Shared Backend Libraries (`backend/packages/`):** `contracts`, `database`, `event-utils`, `observability`, `shared-config`.
-- **Target Extraction Path:** The `application`, `examination`, `admit_card`, `scanning`, and `scoring` modules already own separate schemas and Prisma clients, so each can be extracted into its own standalone HTTP process (`application-service`, `examination-service`, `admit-card-service`, `scanning-service`, `scoring-service`) whenever scaling demands it.
+- **Shared Backend Libraries (`backend/packages/`):** `contracts`, `database`, `event-utils`, `observability`, `shared-config`, `allocation-domain`, `object-storage`.
+- **Target Extraction Path:** The `application`, `examination`, `admit_card`, `scanning`, and `scoring` modules own separate schemas and SQL migrations, so each can be extracted into its own standalone HTTP process whenever scaling demands it.
 
 ## 2. Authoritative Persistence vs. Caching
 
@@ -23,7 +23,7 @@ ParikshaHub enforces **8 isolated domain schemas (`svc_<domain>` roles) and Rabb
 
 ## 3. Core Architectural Invariants
 
-- Transactional Outbox + Idempotent Consumer (`processed_events`) in every bounded schema.
+- Transactional Outbox + Idempotent Consumer (`processed_events`) schema tables exist across all 8 schemas (`OutboxRelay` runs across `application`, `examination`, `admit_card`, `payment`, `scanning`, `scoring`, `result`, and `notification`).
 - Injectable `Clock` interface across all time-sensitive flows.
 - Asynchronous worker checkpointing (`lastProcessedCursor`) for crash recovery.
 - Correlation ID (`x-correlation-id`) and Trace ID (`x-trace-id`) propagated end-to-end across HTTP, Pino logs, PostgreSQL outbox rows, and RabbitMQ headers.

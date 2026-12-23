@@ -1,10 +1,17 @@
-/* global __ENV */
+/* global __ENV, __VU */
 import http from 'k6/http';
 import { check, sleep } from 'k6';
 
 /**
  * ParikshaHub Result Lookup Load Test (Target: 2,000,000 lookups/hr ~= 556 req/s)
- * Run: k6 run -e BASE_URL=http://localhost:4000 -e TOKEN=<jwt> -e CANDIDATE_ID=<uuid> tests/load/result-lookups.k6.js
+ * Pass multiple comma-separated IDs/tokens to test realistic Redis + Postgres distribution
+ * (and ensure gateway RATE_LIMIT_MAX_REQUESTS is tuned appropriately for load tests).
+ *
+ * Example:
+ *   k6 run -e BASE_URL=http://localhost:4000 \
+ *     -e TOKENS=<jwt1>,<jwt2> \
+ *     -e CANDIDATE_IDS=<uuid1>,<uuid2> \
+ *     tests/load/result-lookups.k6.js
  */
 export const options = {
   scenarios: {
@@ -29,15 +36,22 @@ export const options = {
 };
 
 const BASE_URL = __ENV.BASE_URL || 'http://localhost:4000';
-const TOKEN = __ENV.TOKEN || '';
-const CANDIDATE_ID = __ENV.CANDIDATE_ID || '11111111-1111-4111-8111-111111111111';
+const TOKENS = (__ENV.TOKENS || __ENV.TOKEN || '').split(',').filter(Boolean);
+const CANDIDATE_IDS = (__ENV.CANDIDATE_IDS || __ENV.CANDIDATE_ID || '').split(',').filter(Boolean);
+
+if (CANDIDATE_IDS.length === 0) {
+  throw new Error('Provide CANDIDATE_IDS (comma-separated UUIDs) with published results.');
+}
 
 export default function () {
-  const res = http.get(`${BASE_URL}/api/v1/candidates/${CANDIDATE_ID}/result`, {
-    headers: TOKEN ? { Authorization: `Bearer ${TOKEN}` } : {},
+  const idx = __VU % CANDIDATE_IDS.length;
+  const candidateId = CANDIDATE_IDS[idx];
+  const token = TOKENS.length > 0 ? TOKENS[idx % TOKENS.length] : '';
+  const res = http.get(`${BASE_URL}/api/v1/candidates/${candidateId}/result`, {
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   check(res, {
-    'status is 200 or 404': (r) => r.status === 200 || r.status === 404,
+    'status is 200': (r) => r.status === 200,
   });
   sleep(0.05);
 }

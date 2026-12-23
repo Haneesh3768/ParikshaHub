@@ -3,9 +3,9 @@
 ## 1. Secret Management & Encryption
 
 - Local development uses `.env` (gitignored); `.env.example` contains placeholders only.
-- Production deploys inject `JWT_PRIVATE_KEY_PEM`, `JWT_PUBLIC_KEY_PEM`, DB/Redis/RMQ/MinIO credentials, and per-vendor HMAC webhook secrets via external secret mounts (Docker Secrets / KMS / Vault).
-- `ENABLE_DEV_AUTH=true` is programmatically blocked at startup whenever `NODE_ENV=production`.
-- Passwords use `scrypt` with constant-time verification (`timingSafeEqual`), QR tokens use HMAC-SHA256 signatures, and object storage assets use MinIO SSE + short-lived presigned URLs.
+- Production deploys should inject `JWT_PRIVATE_KEY_PEM`, `JWT_PUBLIC_KEY_PEM`, DB/Redis/RMQ/MinIO credentials, and per-vendor HMAC webhook secrets via external secret mounts (Docker Secrets / KMS / Vault). These external vaults are not provisioned inside this local repository.
+- `ENABLE_DEV_AUTH=true`, `CLOCK_MODE=fixed`, wildcard `CORS_ORIGIN`, plaintext non-localhost `JWKS_URL`, and default `dev_*_change_me` secrets (even when omitted and defaulted by Zod) are programmatically blocked at startup whenever `NODE_ENV=production`.
+- Passwords use `scrypt` with constant-time verification (`timingSafeEqual`), QR tokens use HMAC-SHA256 signatures, and object storage assets live in MinIO (note: MinIO server-side encryption/SSE and scoped IAM bucket policies are **not** yet configured in local `docker-compose.yml`).
 
 ## 2. RBAC, Candidate Isolation & Audit Logs
 
@@ -22,8 +22,9 @@
 ## 4. Monitoring & Resource Limits
 
 - Structured JSON logs via `pino` with redacted auth fields and `correlationId`/`traceId` mixins.
-- Prometheus (`http://localhost:9090`) scrapes `/metrics` from `api-gateway`; Grafana (`http://localhost:3001`) auto-provisions the `ParikshaHub — Gateway & System Overview` dashboard.
-- `docker-compose.yml` enforces explicit CPU/memory limits on local infrastructure containers.
+- Prometheus (`http://localhost:9090`) scrapes `/metrics` from all 6 services (`4000-4005`) and all 4 workers (`4201-4204`) with SLO alert rules in `infrastructure/prometheus/alerts.yml`; Grafana (`http://localhost:3001`) auto-provisions the `ParikshaHub — System & Worker Overview` dashboard.
+- `docker-compose.yml` binds all local infra ports to `127.0.0.1` and enforces explicit CPU/memory limits; `docker-compose.full.yml` provides the containerized multi-service override.
+- Manual backup/restore helper scripts live at `scripts/backup-postgres.ps1` and `scripts/restore-postgres.ps1`.
 
 ## 5. Database Roles and Migrations
 

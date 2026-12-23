@@ -1,3 +1,4 @@
+import { truncateAsMigrator } from '../helpers/db-admin.js';
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPgPool } from '@pariksha/database';
@@ -14,7 +15,7 @@ describe('Scenario 18 — Delete Merit List & Rebuild From History With Identica
   const service = new ResultService(pool, clock);
 
   beforeAll(async () => {
-    await pool.query(`
+    await truncateAsMigrator(`
       TRUNCATE TABLE
         result.result_read_models,
         result.merit_entries,

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
+  App,
   Button,
   Card,
   Col,
@@ -14,7 +15,6 @@ import {
   Table,
   Tag,
   Typography,
-  message,
 } from 'antd';
 import {
   ClusterOutlined,
@@ -24,6 +24,7 @@ import {
   ReloadOutlined,
   StopOutlined,
 } from '@ant-design/icons';
+import { ApiError, apiRequest } from '../../shared/api/client';
 import type { AuthSession } from '../../types';
 
 const { Text, Paragraph } = Typography;
@@ -73,6 +74,7 @@ interface ExamAdminPanelProps {
 }
 
 export function ExamAdminPanel({ session }: ExamAdminPanelProps) {
+  const { message } = App.useApp();
   const [centres, setCentres] = useState<CentreRow[]>([]);
   const [eligibleCount, setEligibleCount] = useState(0);
   const [runs, setRuns] = useState<AllocationRunRow[]>([]);
@@ -97,28 +99,30 @@ export function ExamAdminPanel({ session }: ExamAdminPanelProps) {
   const loadExamState = useCallback(async () => {
     if (!session || !canView) return;
     setLoading(true);
-    const headers = { Authorization: `Bearer ${session.accessToken}` };
     try {
-      const [cRes, rRes] = await Promise.all([
-        fetch('/api/v1/admin/exam/centres', { headers }),
-        fetch('/api/v1/admin/exam/allocations/runs', { headers }),
+      const [cJson, rJson] = await Promise.all([
+        apiRequest<{ centres: CentreRow[]; eligibleCount: number }>('/api/v1/admin/exam/centres', {
+          token: session.accessToken,
+        }),
+        apiRequest<{ runs: AllocationRunRow[] }>('/api/v1/admin/exam/allocations/runs', {
+          token: session.accessToken,
+        }),
       ]);
-      if (cRes.ok) {
-        const cJson = (await cRes.json()) as { centres: CentreRow[]; eligibleCount: number };
-        setCentres(cJson.centres ?? []);
-        setEligibleCount(cJson.eligibleCount ?? 0);
-      }
-      if (rRes.ok) {
-        const rJson = (await rRes.json()) as { runs: AllocationRunRow[] };
-        setRuns(rJson.runs ?? []);
-      }
+      setCentres(cJson.centres ?? []);
+      setEligibleCount(cJson.eligibleCount ?? 0);
+      setRuns(rJson.runs ?? []);
       if (canManage) {
-        const eRes = await fetch('/api/v1/admin/exam/exceptions', { headers });
-        if (eRes.ok) {
-          const eJson = (await eRes.json()) as { exceptions: CapacityExceptionRow[] };
-          setExceptions(eJson.exceptions ?? []);
-        }
+        const eJson = await apiRequest<{ exceptions: CapacityExceptionRow[] }>(
+          '/api/v1/admin/exam/exceptions',
+          { token: session.accessToken },
+        );
+        setExceptions(eJson.exceptions ?? []);
       }
+    } catch (err) {
+      setLastAlert({
+        type: 'error',
+        text: err instanceof ApiError ? err.message : 'Failed to load examination state.',
+      });
     } finally {
       setLoading(false);
     }
@@ -133,29 +137,26 @@ export function ExamAdminPanel({ session }: ExamAdminPanelProps) {
     setLoading(true);
     setLastAlert(null);
     try {
-      const res = await fetch(path, {
+      const json = await apiRequest<Record<string, unknown>>(path, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${session.accessToken}`,
-        },
-        body: JSON.stringify(body),
+        token: session.accessToken,
+        body,
       });
-      const json = await res.json();
-      if (!res.ok) {
-        const errCode = json.error?.code ?? `HTTP_${res.status}`;
-        const errMsg = json.error?.message ?? 'Operation failed';
+      setLastAlert({ type: 'success', text: `${successLabel} — ${JSON.stringify(json)}` });
+      void message.success(successLabel);
+      await loadExamState();
+      window.setTimeout(() => void loadExamState(), 900);
+    } catch (err) {
+      if (err instanceof ApiError) {
         setLastAlert({
           type: 'error',
-          text: `${errCode}: ${errMsg} ${json.error?.details ? JSON.stringify(json.error.details) : ''}`,
+          text: `${err.code}: ${err.message} ${err.details ? JSON.stringify(err.details) : ''}`,
         });
-        void message.error(errCode);
+        void message.error(err.code);
       } else {
-        setLastAlert({ type: 'success', text: `${successLabel} — ${JSON.stringify(json)}` });
-        void message.success(successLabel);
+        setLastAlert({ type: 'error', text: 'Operation failed due to a network error.' });
+        void message.error('NETWORK_ERROR');
       }
-      await loadExamState();
-      setTimeout(() => void loadExamState(), 900);
     } finally {
       setLoading(false);
     }

@@ -6,7 +6,7 @@ ParikshaHub isolates each bounded context inside its own PostgreSQL schema (`app
 
 - Each `svc_<domain>` role owns **only** its schema (`search_path` pinned, `PUBLIC` schema access revoked).
 - Cross-schema SQL joins and cross-schema foreign keys are blocked at the PostgreSQL permission layer.
-- Each service owns its own Prisma schema and versioned SQL migrations (`backend/services/candidate-exam-service/prisma/application/`, `backend/services/payment-service/prisma/`, etc.).
+- Each schema defines its own Prisma schema and versioned SQL migrations (`backend/services/candidate-exam-service/prisma/application/`, `backend/services/payment-service/prisma/`, etc.). Note: `application` and `payment` query via generated Prisma clients at runtime; the other 6 schemas use parameterized `pg` pools with SQL-first migrations (`pariksha_migrator` owns DDL; `svc_*` runtime roles hold DML only).
 
 ## 2. Mandatory Reliability Tables (Per Schema)
 
@@ -39,7 +39,7 @@ Present in every active domain schema (`application`, `payment`, etc.):
 - `districts` (`code PK`, `name`, `region_order`, `adjacency_order`)
 - `exam_centres` (`id PK`, `centre_code UNIQUE`, `name`, `district_code FK`, `is_active`, `status`, `cancelled_reason`, `cancelled_at`)
 - `exam_shifts` (`id PK`, `shift_code UNIQUE`, `exam_date`, `start_time`, `end_time`, `shift_order`)
-- `centre_shift_capacities` (`id PK`, `UNIQUE(centre_id, shift_id)`, `total_capacity > 0`, `accessible_capacity >= 0`)
+- `centre_shift_capacities` (`id PK`, `UNIQUE(centre_id, shift_id)`, `total_capacity >= 0`, `accessible_capacity >= 0`)
   - **PostgreSQL `CHECK` Constraints:** `allocated_general >= 0`, `allocated_accessible >= 0`, `accessible_capacity <= total_capacity`, `allocated_accessible <= accessible_capacity`, `(allocated_general + allocated_accessible) <= total_capacity`
 - `eligible_candidates` (`application_id PK`, `candidate_id UNIQUE`, `application_number UNIQUE`, `district_preferences`, `ground_floor_required`, `scribe_extra_time_required`, `submitted_at`, `is_eligible`)
 - `allocation_input_snapshots` (`id PK`, `run_mode`, `snapshot_hash UNIQUE`, `eligible_candidate_count`, `capacity_summary`) & `allocation_snapshot_items` (`PK(snapshot_id, seq_index)`)

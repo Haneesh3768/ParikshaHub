@@ -10,6 +10,3 @@ allowBuilds:
   '@prisma/engines': true
   esbuild: true
   prisma: true
-injectWorkspacePackages: true
-syncInjectedDepsAfterScripts:
-  - build

@@ -18,7 +18,6 @@ pnpm-debug.log*
 !docs/**/*.pem.example
 
 # Test & Simulator Runtime Data
-docs/
 playwright-report/
 test-results/
 .vitest-cache/

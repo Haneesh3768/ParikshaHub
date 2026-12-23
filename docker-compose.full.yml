@@ -1,0 +1,150 @@
+# One-command full stack override (after infrastructure is healthy):
+#   docker compose -f docker-compose.yml -f docker-compose.full.yml up --build -d
+services:
+  api-gateway:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        SERVICE_PACKAGE: '@pariksha/api-gateway'
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HEALTHCHECK_PORT: '4000'
+      CANDIDATE_EXAM_SERVICE_URL: http://candidate-exam-service:4001
+      PAYMENT_SERVICE_URL: http://payment-service:4002
+      EVALUATION_SERVICE_URL: http://evaluation-service:4003
+      RESULT_SERVICE_URL: http://result-service:4004
+      NOTIFICATION_SERVICE_URL: http://notification-service:4005
+      REDIS_URL: redis://:${REDIS_PASSWORD:-dev_redis_change_me}@redis:6379
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-pariksha}:${RABBITMQ_PASSWORD:-dev_rmq_change_me}@rabbitmq:5672/%2Fpariksha
+      MINIO_ENDPOINT: http://minio:9000
+      DATABASE_URL_HEALTH: postgresql://${POSTGRES_HEALTH_USER:-svc_health}:${POSTGRES_HEALTH_PASSWORD:-dev_health_change_me}@postgres:5432/${POSTGRES_DB:-pariksha_hub}
+    ports:
+      - '127.0.0.1:${API_GATEWAY_PORT:-4000}:4000'
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  candidate-exam-service:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        SERVICE_PACKAGE: '@pariksha/candidate-exam-service'
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HEALTHCHECK_PORT: '4001'
+      JWKS_URL: http://api-gateway:4000/.well-known/jwks.json
+      REDIS_URL: redis://:${REDIS_PASSWORD:-dev_redis_change_me}@redis:6379
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-pariksha}:${RABBITMQ_PASSWORD:-dev_rmq_change_me}@rabbitmq:5672/%2Fpariksha
+      MINIO_ENDPOINT: http://minio:9000
+      DATABASE_URL_APPLICATION: postgresql://svc_application:dev_app_change_me@postgres:5432/${POSTGRES_DB:-pariksha_hub}?schema=application
+      DATABASE_URL_EXAMINATION: postgresql://svc_examination:dev_exam_change_me@postgres:5432/${POSTGRES_DB:-pariksha_hub}?schema=examination
+      DATABASE_URL_ADMIT_CARD: postgresql://svc_admit_card:dev_card_change_me@postgres:5432/${POSTGRES_DB:-pariksha_hub}?schema=admit_card
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  payment-service:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        SERVICE_PACKAGE: '@pariksha/payment-service'
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HEALTHCHECK_PORT: '4002'
+      JWKS_URL: http://api-gateway:4000/.well-known/jwks.json
+      CANDIDATE_EXAM_SERVICE_URL: http://candidate-exam-service:4001
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-pariksha}:${RABBITMQ_PASSWORD:-dev_rmq_change_me}@rabbitmq:5672/%2Fpariksha
+      DATABASE_URL_PAYMENT: postgresql://svc_payment:dev_pay_change_me@postgres:5432/${POSTGRES_DB:-pariksha_hub}?schema=payment
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  evaluation-service:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        SERVICE_PACKAGE: '@pariksha/evaluation-service'
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HEALTHCHECK_PORT: '4003'
+      JWKS_URL: http://api-gateway:4000/.well-known/jwks.json
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-pariksha}:${RABBITMQ_PASSWORD:-dev_rmq_change_me}@rabbitmq:5672/%2Fpariksha
+      MINIO_ENDPOINT: http://minio:9000
+      DATABASE_URL_SCANNING: postgresql://svc_scanning:dev_scan_change_me@postgres:5432/${POSTGRES_DB:-pariksha_hub}?schema=scanning
+      DATABASE_URL_SCORING: postgresql://svc_scoring:dev_score_change_me@postgres:5432/${POSTGRES_DB:-pariksha_hub}?schema=scoring
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      minio:
+        condition: service_healthy
+
+  result-service:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        SERVICE_PACKAGE: '@pariksha/result-service'
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HEALTHCHECK_PORT: '4004'
+      JWKS_URL: http://api-gateway:4000/.well-known/jwks.json
+      REDIS_URL: redis://:${REDIS_PASSWORD:-dev_redis_change_me}@redis:6379
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-pariksha}:${RABBITMQ_PASSWORD:-dev_rmq_change_me}@rabbitmq:5672/%2Fpariksha
+      DATABASE_URL_RESULT: postgresql://svc_result:dev_result_change_me@postgres:5432/${POSTGRES_DB:-pariksha_hub}?schema=result
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  notification-service:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+      args:
+        SERVICE_PACKAGE: '@pariksha/notification-service'
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      HEALTHCHECK_PORT: '4005'
+      JWKS_URL: http://api-gateway:4000/.well-known/jwks.json
+      RABBITMQ_URL: amqp://${RABBITMQ_USER:-pariksha}:${RABBITMQ_PASSWORD:-dev_rmq_change_me}@rabbitmq:5672/%2Fpariksha
+      DATABASE_URL_NOTIFICATION: postgresql://svc_notification:dev_notif_change_me@postgres:5432/${POSTGRES_DB:-pariksha_hub}?schema=notification
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+
+  web:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    restart: unless-stopped
+    ports:
+      - '127.0.0.1:8080:8080'
+    depends_on:
+      - api-gateway

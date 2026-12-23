@@ -1,3 +1,4 @@
+import { truncateAsMigrator } from '../helpers/db-admin.js';
 import { describe, expect, it } from 'vitest';
 import {
   AllocationWorkerProcessor,
@@ -96,7 +97,7 @@ describe('Scenario 2 — 900,000-Candidate Deterministic Allocation & Zero Overb
     const actor = { sub: 's2-admin', role: 'EXAM_ADMIN', correlationId: 's2', traceId: 's2' };
 
     const resetExaminationState = async () => {
-      await examPool.query(`
+      await truncateAsMigrator(`
         TRUNCATE TABLE
           examination.allocations,
           examination.capacity_exceptions,
@@ -168,7 +169,7 @@ describe('Scenario 2 — 900,000-Candidate Deterministic Allocation & Zero Overb
 
       // Run 2: Reset allocations & capacities ONLY (keeping the exact same frozen snapshot_items!)
       // and execute a second independent allocation_run against the identical snapshot
-      await examPool.query(`TRUNCATE TABLE examination.allocations CASCADE`);
+      await truncateAsMigrator(`TRUNCATE TABLE examination.allocations CASCADE`);
       await examPool.query(
         `UPDATE examination.centre_shift_capacities SET allocated_general = 0, allocated_accessible = 0`,
       );

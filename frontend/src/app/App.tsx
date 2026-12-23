@@ -1,4 +1,5 @@
 ﻿import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Alert,
   Button,
@@ -20,6 +21,7 @@ import {
   CloseCircleOutlined,
   ClusterOutlined,
   LockOutlined,
+  LogoutOutlined,
   ReloadOutlined,
   SafetyCertificateOutlined,
   SettingOutlined,
@@ -75,18 +77,29 @@ interface ProbeOutput {
   body: unknown;
 }
 
+const NAV_KEYS = [
+  'candidate',
+  'exam',
+  'cards',
+  'scanning',
+  'scoring',
+  'results',
+  'notifications',
+  'admin',
+  'infra',
+] as const;
+type NavKey = (typeof NAV_KEYS)[number];
+
 export function App() {
-  const [activeNav, setActiveNav] = useState<
-    | 'candidate'
-    | 'exam'
-    | 'cards'
-    | 'scanning'
-    | 'scoring'
-    | 'results'
-    | 'notifications'
-    | 'admin'
-    | 'infra'
-  >('candidate');
+  const location = useLocation();
+  const navigate = useNavigate();
+  const routeSegment = location.pathname.replace(/^\//, '').split('/')[0] ?? '';
+  const activeNav: NavKey = (NAV_KEYS as readonly string[]).includes(routeSegment)
+    ? (routeSegment as NavKey)
+    : 'candidate';
+  const setActiveNav = (key: NavKey): void => {
+    navigate(`/${key}`);
+  };
 
   const [health, setHealth] = useState<SystemHealthResponse | null>(null);
   const [healthError, setHealthError] = useState<string | null>(null);
@@ -177,7 +190,14 @@ export function App() {
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
-      <Sider width={250} theme="dark" style={{ padding: '16px 0' }}>
+      <Sider
+        width={250}
+        breakpoint="lg"
+        collapsedWidth={64}
+        collapsible
+        theme="dark"
+        style={{ padding: '16px 0' }}
+      >
         <div style={{ padding: '0 20px 16px' }}>
           <Title level={4} style={{ color: '#fff', margin: 0 }}>
             ParikshaHub
@@ -188,20 +208,7 @@ export function App() {
           theme="dark"
           mode="inline"
           selectedKeys={[activeNav]}
-          onClick={({ key }) =>
-            setActiveNav(
-              key as
-                | 'candidate'
-                | 'exam'
-                | 'cards'
-                | 'scanning'
-                | 'scoring'
-                | 'results'
-                | 'notifications'
-                | 'admin'
-                | 'infra',
-            )
-          }
+          onClick={({ key }) => setActiveNav(key as NavKey)}
           items={[
             {
               key: 'candidate',
@@ -282,18 +289,28 @@ export function App() {
                 <UserSwitchOutlined />
                 <Text type="secondary">Development role:</Text>
                 <Select
+                  aria-label="Development role switcher"
                   value={selectedRole}
                   style={{ width: 195 }}
                   options={ROLES.map((role) => ({ label: role, value: role }))}
                   onChange={(role: Role) => {
-                    setSelectedRole(role);
-                    void issueDevToken(role);
+                    void issueDevToken(role).then(() => setSelectedRole(role));
                   }}
                 />
                 <Button onClick={() => void issueDevToken(selectedRole)}>Issue dev token</Button>
               </>
             ) : null}
+            {session ? (
+              <Button
+                icon={<LogoutOutlined />}
+                aria-label="Sign out"
+                onClick={() => setSession(null)}
+              >
+                Sign out
+              </Button>
+            ) : null}
             <Button
+              aria-label="Refresh system status"
               icon={<ReloadOutlined />}
               loading={loadingHealth}
               onClick={() => void fetchHealth()}
@@ -381,10 +398,10 @@ export function App() {
                       </Descriptions.Item>
                       <Descriptions.Item label="Server Time">{health.serverTime}</Descriptions.Item>
                       <Descriptions.Item label="Correlation ID">
-                        <Text code>{health.correlationId ?? 'â€”'}</Text>
+                        <Text code>{health.correlationId ?? '—'}</Text>
                       </Descriptions.Item>
                       <Descriptions.Item label="Trace ID">
-                        <Text code>{health.traceId ?? 'â€”'}</Text>
+                        <Text code>{health.traceId ?? '—'}</Text>
                       </Descriptions.Item>
                     </Descriptions>
                   ) : null}

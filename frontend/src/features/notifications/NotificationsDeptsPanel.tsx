@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Alert, Button, Card, Col, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
 import { ReloadOutlined, SettingOutlined } from '@ant-design/icons';
+import { ApiError, apiRequest } from '../../shared/api/client';
 import type { AuthSession } from '../../types';
 
 const { Text } = Typography;
@@ -36,19 +37,16 @@ export function NotificationsDeptsPanel({ session }: { session: AuthSession | nu
     if (!session || !canAccess) return;
     setLoading(true);
     try {
-      const res = await fetch('/api/v1/admin/notifications/overview', {
-        headers: { Authorization: `Bearer ${session.accessToken}` },
-      });
-      if (res.ok) {
-        const json = (await res.json()) as {
-          deliveryStats: typeof stats;
-          departmentWebhooks: DeptWebhookRow[];
-          capacityPlan: CapacityPlan;
-        };
-        setStats(json.deliveryStats ?? []);
-        setDepts(json.departmentWebhooks ?? []);
-        setPlan(json.capacityPlan);
-      }
+      const json = await apiRequest<{
+        deliveryStats: typeof stats;
+        departmentWebhooks: DeptWebhookRow[];
+        capacityPlan: CapacityPlan;
+      }>('/api/v1/admin/notifications/overview', { token: session.accessToken });
+      setStats(json.deliveryStats ?? []);
+      setDepts(json.departmentWebhooks ?? []);
+      setPlan(json.capacityPlan);
+    } catch (err) {
+      setNotice(err instanceof ApiError ? err.message : 'Failed to load notification overview.');
     } finally {
       setLoading(false);
     }
@@ -61,40 +59,40 @@ export function NotificationsDeptsPanel({ session }: { session: AuthSession | nu
   const simulateBurst = async () => {
     if (!session) return;
     setLoading(true);
-    const res = await fetch('/api/v1/admin/notifications/simulate-burst', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.accessToken}`,
-      },
-      body: JSON.stringify({ count: 50 }),
-    });
-    const json = await res.json();
-    setNotice(`Dispatched 50 SMS burst: ${JSON.stringify(json)}`);
-    setLoading(false);
-    await loadOverview();
+    try {
+      const json = await apiRequest<Record<string, unknown>>(
+        '/api/v1/admin/notifications/simulate-burst',
+        { method: 'POST', token: session.accessToken, body: { count: 50 } },
+      );
+      setNotice(`Dispatched 50 SMS burst: ${JSON.stringify(json)}`);
+      await loadOverview();
+    } catch (err) {
+      setNotice(err instanceof ApiError ? err.message : 'Failed to dispatch SMS burst.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   const simulateDepts = async () => {
     if (!session) return;
     setLoading(true);
-    // Mark DEPT-07 down first to demonstrate fault isolation live!
-    await fetch('/api/v1/simulators/notification-sim/failures', {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.accessToken}`,
-      },
-      body: JSON.stringify({ downDepartments: ['DEPT-07'] }),
-    });
-    const res = await fetch('/api/v1/admin/notifications/simulate-departments', {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${session.accessToken}` },
-    });
-    const json = await res.json();
-    setNotice(`40-Department Revision v2 Webhooks (DEPT-07 down): ${JSON.stringify(json)}`);
-    setLoading(false);
-    await loadOverview();
+    try {
+      await apiRequest('/api/v1/simulators/notification-sim/failures', {
+        method: 'PUT',
+        token: session.accessToken,
+        body: { downDepartments: ['DEPT-07'] },
+      });
+      const json = await apiRequest<Record<string, unknown>>(
+        '/api/v1/admin/notifications/simulate-departments',
+        { method: 'POST', token: session.accessToken },
+      );
+      setNotice(`40-Department Revision v2 Webhooks (DEPT-07 down): ${JSON.stringify(json)}`);
+      await loadOverview();
+    } catch (err) {
+      setNotice(err instanceof ApiError ? err.message : 'Failed to simulate department webhooks.');
+    } finally {
+      setLoading(false);
+    }
   };
 
   if (!canAccess) {
@@ -110,7 +108,9 @@ export function NotificationsDeptsPanel({ session }: { session: AuthSession | nu
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      {notice ? <Alert type="info" showIcon closable message={notice} /> : null}
+      {notice ? (
+        <Alert type="info" showIcon closable onClose={() => setNotice(null)} message={notice} />
+      ) : null}
       {plan ? (
         <Row gutter={[16, 16]}>
           <Col xs={24} md={6}>

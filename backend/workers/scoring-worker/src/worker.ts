@@ -5,7 +5,12 @@ import {
   type AnswerKeyEntry,
   type QuestionOption,
 } from '@pariksha/contracts';
-import { enqueueOutboxEvent, withTransaction, type Pool } from '@pariksha/database';
+import {
+  enqueueOutboxEvent,
+  withAdvisoryLock,
+  withTransaction,
+  type Pool,
+} from '@pariksha/database';
 import type { Logger, ServiceMetrics } from '@pariksha/observability';
 import type { Clock } from '@pariksha/shared-config';
 
@@ -32,6 +37,26 @@ export class ScoringWorkerProcessor {
   ) {}
 
   async processJob(
+    jobId: string,
+    options?: ProcessScoringJobOptions,
+  ): Promise<ProcessScoringJobResult> {
+    const jobMetaRes = await this.pool.query<{ shift_code: string }>(
+      `SELECT shift_code FROM scoring.scoring_jobs WHERE id = $1::uuid`,
+      [jobId],
+    );
+    const shiftCode = jobMetaRes.rows[0]?.shift_code;
+    if (!shiftCode) {
+      throw new Error(`ScoringJob ${jobId} not found.`);
+    }
+    return withAdvisoryLock(
+      this.pool,
+      `scoring:shift:${shiftCode}`,
+      () => this.executeJobLocked(jobId, options),
+      { waitMs: 5_000 },
+    );
+  }
+
+  private async executeJobLocked(
     jobId: string,
     options?: ProcessScoringJobOptions,
   ): Promise<ProcessScoringJobResult> {

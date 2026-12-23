@@ -1,3 +1,4 @@
+import { truncateAsMigrator } from '../helpers/db-admin.js';
 import { describe, expect, it } from 'vitest';
 import { AllocationWorkerProcessor } from '@pariksha/allocation-worker';
 import { EVENT_TYPES } from '@pariksha/contracts';
@@ -25,7 +26,7 @@ describe('Scenario 3 — Examination Centre Cancellation & Incremental Cohort Re
     const actor = { sub: 's3-admin', role: 'EXAM_ADMIN', correlationId: 's3', traceId: 's3' };
 
     try {
-      await examPool.query(`
+      await truncateAsMigrator(`
         TRUNCATE TABLE
           examination.allocations,
           examination.capacity_exceptions,

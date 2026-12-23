@@ -1,7 +1,12 @@
 import crypto from 'node:crypto';
 import type { Redis } from 'ioredis';
 import { EVENT_TYPES, formatAdmitCardNumber, signAdmitCardQrToken } from '@pariksha/contracts';
-import { enqueueOutboxEvent, withTransaction, type Pool } from '@pariksha/database';
+import {
+  enqueueOutboxEvent,
+  withAdvisoryLock,
+  withTransaction,
+  type Pool,
+} from '@pariksha/database';
 import type { Logger, ServiceMetrics } from '@pariksha/observability';
 import type { Clock } from '@pariksha/shared-config';
 import { renderAdmitCardPdf } from './pdf-generator.js';
@@ -9,6 +14,7 @@ import type { AdmitCardStorage } from './storage.js';
 
 export interface ProcessCardJobOptions {
   batchSize?: number;
+  concurrency?: number;
   simulateCrashAfter?: number;
   afterItemCommit?: (processedInCall: number, lastSeqIndex: number) => void | Promise<void>;
 }
@@ -32,7 +38,25 @@ export class AdmitCardWorkerProcessor {
   ) {}
 
   async processJob(jobId: string, options?: ProcessCardJobOptions): Promise<ProcessCardJobResult> {
+    return withAdvisoryLock(
+      this.pool,
+      `admit-card:job:${jobId}`,
+      () => this.executeJobLocked(jobId, options),
+      { waitMs: 2_000 },
+    );
+  }
+
+  private async executeJobLocked(
+    jobId: string,
+    options?: ProcessCardJobOptions,
+  ): Promise<ProcessCardJobResult> {
     const batchSize = options?.batchSize ?? 25;
+    // Keep sequential execution when deterministic crash/hook callbacks are supplied;
+    // fan out across bounded concurrent workers during normal production batches.
+    const concurrency =
+      options?.simulateCrashAfter !== undefined || options?.afterItemCommit !== undefined
+        ? 1
+        : Math.max(1, Math.min(8, options?.concurrency ?? 4));
 
     const jobMetaRes = await this.pool.query<{
       id: string;
@@ -78,7 +102,8 @@ export class AdmitCardWorkerProcessor {
            FROM admit_card.admit_card_job_items
            WHERE job_id = $1::uuid AND status = 'PENDING'
            ORDER BY seq_index ASC
-           LIMIT $2`,
+           LIMIT $2
+           FOR UPDATE SKIP LOCKED`,
           [jobId, batchSize],
         );
 
@@ -86,7 +111,7 @@ export class AdmitCardWorkerProcessor {
           break;
         }
 
-        for (const item of itemsRes.rows) {
+        const processOne = async (item: (typeof itemsRes.rows)[number]): Promise<void> => {
           // Idempotent crash check: was this (application_id, target_version) already issued?
           const existingCardRes = await this.pool.query<{ id: string }>(
             `SELECT id FROM admit_card.admit_cards
@@ -111,7 +136,7 @@ export class AdmitCardWorkerProcessor {
             });
             skippedAlreadyDone += 1;
             processedInCall += 1;
-            continue;
+            return;
           }
 
           const projRes = await this.pool.query<{
@@ -330,6 +355,17 @@ export class AdmitCardWorkerProcessor {
             throw new Error(
               `SIMULATED_WORKER_CRASH: admit-card-worker terminated after ${processedInCall} cards (job ${jobId}).`,
             );
+          }
+        };
+
+        if (concurrency === 1) {
+          for (const item of itemsRes.rows) {
+            await processOne(item);
+          }
+        } else {
+          for (let i = 0; i < itemsRes.rows.length; i += concurrency) {
+            const chunk = itemsRes.rows.slice(i, i + concurrency);
+            await Promise.all(chunk.map((item) => processOne(item)));
           }
         }
       }

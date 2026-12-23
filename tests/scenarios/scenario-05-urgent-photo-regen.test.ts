@@ -1,3 +1,4 @@
+import { truncateAsMigrator } from '../helpers/db-admin.js';
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AdmitCardStorage, AdmitCardWorkerProcessor } from '@pariksha/admit-card-worker';
@@ -33,7 +34,7 @@ describe('Scenario 5 — Photo Update Regenerates ONLY Affected Admit Card With 
   const worker = new AdmitCardWorkerProcessor(pool, storage, QR_SECRET, clock, logger, metrics);
 
   beforeAll(async () => {
-    await pool.query(`
+    await truncateAsMigrator(`
       TRUNCATE TABLE
         admit_card.admit_cards,
         admit_card.admit_card_job_items,

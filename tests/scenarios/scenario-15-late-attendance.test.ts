@@ -1,3 +1,4 @@
+import { truncateAsMigrator } from '../helpers/db-admin.js';
 import crypto from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { EVENT_TYPES, type AnswerKeyEntry } from '@pariksha/contracts';
@@ -20,7 +21,7 @@ describe('Scenario 15 — Late & Out-of-Order Attendance Flags Absent Candidate 
   const worker = new ScoringWorkerProcessor(pool, clock, logger, metrics);
 
   beforeAll(async () => {
-    await pool.query(`
+    await truncateAsMigrator(`
       TRUNCATE TABLE
         scoring.objections,
         scoring.candidate_scores,

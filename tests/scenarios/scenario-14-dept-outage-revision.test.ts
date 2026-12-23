@@ -1,3 +1,4 @@
+import { truncateAsMigrator } from '../helpers/db-admin.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createPgPool } from '@pariksha/database';
 import { SystemClock } from '@pariksha/shared-config';
@@ -36,7 +37,7 @@ describe('Scenario 14 — Result Revision Notifies 40 Departments Even When 1 De
   const engine = new NotificationEngine(pool, mockProvider, clock);
 
   beforeAll(async () => {
-    await pool.query(`
+    await truncateAsMigrator(`
       TRUNCATE TABLE
         notification.notification_deliveries,
         notification.department_webhook_deliveries,

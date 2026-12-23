@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
+  App,
   Button,
   Card,
   Col,
@@ -12,7 +13,6 @@ import {
   Table,
   Tag,
   Typography,
-  message,
 } from 'antd';
 import {
   FilePdfOutlined,
@@ -20,6 +20,7 @@ import {
   ReloadOutlined,
   SafetyCertificateOutlined,
 } from '@ant-design/icons';
+import { ApiError, apiRequest } from '../../shared/api/client';
 import type { AuthSession } from '../../types';
 
 const { Text } = Typography;
@@ -76,6 +77,7 @@ interface QrVerifyResult {
 }
 
 export function AdmitCardOpsPanel({ session }: { session: AuthSession | null }) {
+  const { message } = App.useApp();
   const [stats, setStats] = useState<AdmitCardStats>({
     allocatedProjections: 0,
     validCards: 0,
@@ -107,19 +109,19 @@ export function AdmitCardOpsPanel({ session }: { session: AuthSession | null }) 
     }
     setLoading(true);
     try {
-      const res = await fetch('/api/v1/admin/admit-cards/overview', {
-        headers: { Authorization: `Bearer ${session.accessToken}` },
+      const data = await apiRequest<{
+        stats: AdmitCardStats;
+        jobs: AdmitCardJobRow[];
+        recentCards: AdmitCardRow[];
+      }>('/api/v1/admin/admit-cards/overview', { token: session.accessToken });
+      setStats(data.stats);
+      setJobs(data.jobs);
+      setCards(data.recentCards);
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof ApiError ? err.message : 'Failed to load admit card overview.',
       });
-      if (res.ok) {
-        const data = (await res.json()) as {
-          stats: AdmitCardStats;
-          jobs: AdmitCardJobRow[];
-          recentCards: AdmitCardRow[];
-        };
-        setStats(data.stats);
-        setJobs(data.jobs);
-        setCards(data.recentCards);
-      }
     } finally {
       setLoading(false);
     }
@@ -134,26 +136,23 @@ export function AdmitCardOpsPanel({ session }: { session: AuthSession | null }) 
     setLoading(true);
     setNotice(null);
     try {
-      const res = await fetch('/api/v1/admin/admit-cards/jobs/bulk', {
-        method: 'POST',
-        headers: { Authorization: `Bearer ${session.accessToken}` },
+      const json = await apiRequest<{ jobId: string; totalCards: number }>(
+        '/api/v1/admin/admit-cards/jobs/bulk',
+        { method: 'POST', token: session.accessToken },
+      );
+      setNotice({
+        type: 'success',
+        text: `Queued BULK_INITIAL job ${json.jobId} for ${json.totalCards} cards.`,
       });
-      const json = await res.json();
-      if (!res.ok) {
-        setNotice({
-          type: 'error',
-          text: `${json.error?.code ?? 'ERROR'}: ${json.error?.message ?? 'Failed to queue job'}`,
-        });
-        void message.error('Could not queue admit card generation');
-      } else {
-        setNotice({
-          type: 'success',
-          text: `Queued BULK_INITIAL job ${json.jobId} for ${json.totalCards} cards.`,
-        });
-        void message.success(`Queued ${json.totalCards} admit cards`);
-      }
+      void message.success(`Queued ${json.totalCards} admit cards`);
       await loadOverview();
-      setTimeout(() => void loadOverview(), 1200);
+      window.setTimeout(() => void loadOverview(), 1200);
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof ApiError ? `${err.code}: ${err.message}` : 'Failed to queue job',
+      });
+      void message.error('Could not queue admit card generation');
     } finally {
       setLoading(false);
     }
@@ -163,19 +162,17 @@ export function AdmitCardOpsPanel({ session }: { session: AuthSession | null }) 
     if (!session || !qrInput.trim()) return;
     setQrResult(null);
     setQrError(null);
-    const res = await fetch('/api/v1/admit-cards/verify', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.accessToken}`,
-      },
-      body: JSON.stringify({ qrToken: qrInput.trim() }),
-    });
-    const json = await res.json();
-    if (!res.ok) {
-      setQrError(`${json.error?.code ?? 'VERIFY_FAILED'}: ${json.error?.message ?? 'Rejected'}`);
-    } else {
-      setQrResult(json as QrVerifyResult);
+    try {
+      const json = await apiRequest<QrVerifyResult>('/api/v1/admit-cards/verify', {
+        method: 'POST',
+        token: session.accessToken,
+        body: { qrToken: qrInput.trim() },
+      });
+      setQrResult(json);
+    } catch (err) {
+      setQrError(
+        err instanceof ApiError ? `${err.code}: ${err.message}` : 'QR verification failed.',
+      );
     }
   };
 
@@ -199,6 +196,15 @@ export function AdmitCardOpsPanel({ session }: { session: AuthSession | null }) 
           closable
           onClose={() => setNotice(null)}
           message={notice.text}
+        />
+      ) : null}
+
+      {session?.claims.role === 'SCANNING_OPERATOR' ? (
+        <Alert
+          type="info"
+          showIcon
+          message="QR Verification Access Only"
+          description="Your role (SCANNING_OPERATOR) can verify admit-card QR tokens below. Aggregate card metrics require EXAM_ADMIN, SUPER_ADMIN, or HELPDESK_OFFICER."
         />
       ) : null}
 

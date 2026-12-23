@@ -36,6 +36,17 @@ describe('api-gateway — auth, RBAC, BOLA isolation, probes, and rate limiting'
       nodeEnv: overrides?.nodeEnv ?? 'test',
       rateLimitWindowMs: 60_000,
       rateLimitMaxRequests: overrides?.rateLimitMaxRequests ?? 100,
+      serviceUrls: {
+        candidateExam: 'http://localhost:4001',
+        payment: 'http://localhost:4002',
+        evaluation: 'http://localhost:4003',
+        result: 'http://localhost:4004',
+        notification: 'http://localhost:4005',
+        paymentGatewaySim: 'http://localhost:4101',
+        scanningHubSim: 'http://localhost:4102',
+        notificationSim: 'http://localhost:4103',
+        internalServiceSecret: 'unit-test-strong-secret-value-001',
+      },
       jwtService,
       probes: {
         async checkAll() {

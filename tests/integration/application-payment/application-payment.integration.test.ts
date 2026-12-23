@@ -120,20 +120,14 @@ describe('Application & Payment Integration — Candidate Lifecycle, BOLA Isolat
     candExamUrl = startedAppSvc.url;
     servers.push(startedAppSvc.server);
 
-    const simCtrl = createPaymentGatewaySimApp({
-      webhookSecret,
-      defaultCallbackUrl: 'http://127.0.0.1:0/unused',
-      clock,
-      logger,
+    // Start payment server first so simulator's SSRF origin allowlist pins its exact callback URL
+    let simBaseUrl = '';
+    const gwClient = new HttpPaymentGatewayClient('', 2000);
+    Object.defineProperty(gwClient, 'baseUrl', {
+      get: () => simBaseUrl,
     });
-    const startedSim = await startServer(simCtrl.app);
-    simUrl = startedSim.url;
-    servers.push(startedSim.server);
-
-    // Pre-allocate payment server URL after starting payment app using mutable callback holder
-    let payCallbackUrl = '';
-    const gwClient = new HttpPaymentGatewayClient(simUrl, 2000);
     const appQuery = new HttpApplicationQueryClient(candExamUrl, internalSecret);
+    let payCallbackUrl = '';
 
     paymentProcessor = new PaymentProcessor(
       payPrisma,
@@ -160,6 +154,17 @@ describe('Application & Payment Integration — Candidate Lifecycle, BOLA Isolat
     payUrl = startedPay.url;
     payCallbackUrl = `${payUrl}/api/v1/payments/webhooks/gateway`;
     servers.push(startedPay.server);
+
+    const simCtrl = createPaymentGatewaySimApp({
+      webhookSecret,
+      defaultCallbackUrl: payCallbackUrl,
+      clock,
+      logger,
+    });
+    const startedSim = await startServer(simCtrl.app);
+    simUrl = startedSim.url;
+    simBaseUrl = simUrl;
+    servers.push(startedSim.server);
 
     const gatewayApp = createGatewayApp({
       clock,
@@ -282,10 +287,14 @@ describe('Application & Payment Integration — Candidate Lifecycle, BOLA Isolat
       })
       .expect(200);
 
+    const validTinyPng = Buffer.from(
+      '89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000a49444154789c63000100000500010d0a2db40000000049454e44ae426082',
+      'hex',
+    );
     const photoRes = await request(gwUrl)
       .post(`/api/v1/candidates/${candAId}/photo`)
       .set('Authorization', `Bearer ${tokenA}`)
-      .attach('file', Buffer.from('fake-png-bytes-v1', 'utf8'), {
+      .attach('file', validTinyPng, {
         filename: 'photo.png',
         contentType: 'image/png',
       })
@@ -342,10 +351,11 @@ describe('Application & Payment Integration — Candidate Lifecycle, BOLA Isolat
       })
       .expect(200);
 
+    const validTinyJpeg = Buffer.from('ffd8ffe000104a46494600010100000100010000ffd9', 'hex');
     await request(gwUrl)
       .post(`/api/v1/candidates/${candBId}/photo`)
       .set('Authorization', `Bearer ${tokenB}`)
-      .attach('file', Buffer.from('pwd-photo-bytes', 'utf8'), {
+      .attach('file', validTinyJpeg, {
         filename: 'photo.jpg',
         contentType: 'image/jpeg',
       })

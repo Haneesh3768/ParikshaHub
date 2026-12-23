@@ -4,6 +4,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { AdmitCardStorage, AdmitCardWorkerProcessor } from '@pariksha/admit-card-worker';
 import { EVENT_TYPES, signAdmitCardQrToken } from '@pariksha/contracts';
 import { createPgPool, withTransaction } from '@pariksha/database';
+import { truncateAsMigrator } from '../../helpers/db-admin.js';
 import { createLogger, createServiceMetrics } from '@pariksha/observability';
 import { SystemClock } from '@pariksha/shared-config';
 import {
@@ -45,7 +46,7 @@ describe('Admit Card Integration — Admit Card PDF/MinIO, Authoritative QR & Ce
 
   beforeAll(async () => {
     await redis.connect().catch(() => undefined);
-    await pool.query(`
+    await truncateAsMigrator(`
       TRUNCATE TABLE
         admit_card.admit_cards,
         admit_card.admit_card_job_items,

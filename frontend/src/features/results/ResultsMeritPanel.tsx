@@ -1,18 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
-import {
-  Alert,
-  Button,
-  Card,
-  Col,
-  Row,
-  Space,
-  Statistic,
-  Table,
-  Tag,
-  Typography,
-  message,
-} from 'antd';
+import { Alert, App, Button, Card, Col, Row, Space, Statistic, Table, Tag, Typography } from 'antd';
 import { ReloadOutlined, TrophyOutlined } from '@ant-design/icons';
+import { ApiError, apiRequest } from '../../shared/api/client';
 import type { AuthSession } from '../../types';
 
 const { Text } = Typography;
@@ -43,6 +32,7 @@ interface MeritRow {
 }
 
 export function ResultsMeritPanel({ session }: { session: AuthSession | null }) {
+  const { message } = App.useApp();
   const [revisions, setRevisions] = useState<RevisionRow[]>([]);
   const [gates, setGates] = useState<GateRow[]>([]);
   const [merit, setMerit] = useState<MeritRow[]>([]);
@@ -59,19 +49,19 @@ export function ResultsMeritPanel({ session }: { session: AuthSession | null }) 
     if (!session || !canAccess) return;
     setLoading(true);
     try {
-      const res = await fetch('/api/v1/admin/results/overview', {
-        headers: { Authorization: `Bearer ${session.accessToken}` },
+      const json = await apiRequest<{
+        revisions: RevisionRow[];
+        gates: GateRow[];
+        latestMerit: MeritRow[];
+      }>('/api/v1/admin/results/overview', { token: session.accessToken });
+      setRevisions(json.revisions ?? []);
+      setGates(json.gates ?? []);
+      setMerit(json.latestMerit ?? []);
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof ApiError ? err.message : 'Failed to load results overview.',
       });
-      if (res.ok) {
-        const json = (await res.json()) as {
-          revisions: RevisionRow[];
-          gates: GateRow[];
-          latestMerit: MeritRow[];
-        };
-        setRevisions(json.revisions ?? []);
-        setGates(json.gates ?? []);
-        setMerit(json.latestMerit ?? []);
-      }
     } finally {
       setLoading(false);
     }
@@ -85,99 +75,118 @@ export function ResultsMeritPanel({ session }: { session: AuthSession | null }) 
     if (!session) return;
     setLoading(true);
     setNotice(null);
-    const res = await fetch('/api/v1/admin/results/revisions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.accessToken}`,
-      },
-      body: JSON.stringify({
-        notes: 'Demo normalised merit revision (SHIFT-1 & SHIFT-2)',
-        targetMean: 50,
-        targetStd: 10,
-        scores: [
-          {
-            applicationId: crypto.randomUUID(),
-            candidateId: crypto.randomUUID(),
-            applicationNumber: 'PH2026-DEMO-01',
-            shiftCode: 'SHIFT-1',
-            rawScore: 82.5,
-            incorrectCount: 6,
-            answerKeyVersion: 1,
-            submittedAtIso: '2026-12-01T10:00:00.000Z',
-            departmentCode: 'DEPT-01',
+    try {
+      const json = await apiRequest<{ revisionNumber: number; meritHash: string }>(
+        '/api/v1/admin/results/revisions',
+        {
+          method: 'POST',
+          token: session.accessToken,
+          body: {
+            notes: 'Demo normalised merit revision (SHIFT-1 & SHIFT-2)',
+            targetMean: 50,
+            targetStd: 10,
+            scores: [
+              {
+                applicationId: crypto.randomUUID(),
+                candidateId: crypto.randomUUID(),
+                applicationNumber: 'PH2026-DEMO-01',
+                shiftCode: 'SHIFT-1',
+                rawScore: 82.5,
+                incorrectCount: 6,
+                answerKeyVersion: 1,
+                submittedAtIso: '2026-12-01T10:00:00.000Z',
+                departmentCode: 'DEPT-01',
+              },
+              {
+                applicationId: crypto.randomUUID(),
+                candidateId: crypto.randomUUID(),
+                applicationNumber: 'PH2026-DEMO-02',
+                shiftCode: 'SHIFT-1',
+                rawScore: 68.0,
+                incorrectCount: 12,
+                answerKeyVersion: 1,
+                submittedAtIso: '2026-12-01T10:05:00.000Z',
+                departmentCode: 'DEPT-02',
+              },
+              {
+                applicationId: crypto.randomUUID(),
+                candidateId: crypto.randomUUID(),
+                applicationNumber: 'PH2026-DEMO-03',
+                shiftCode: 'SHIFT-2',
+                rawScore: 76.25,
+                incorrectCount: 5,
+                answerKeyVersion: 1,
+                submittedAtIso: '2026-12-01T10:02:00.000Z',
+                departmentCode: 'DEPT-01',
+              },
+            ],
           },
-          {
-            applicationId: crypto.randomUUID(),
-            candidateId: crypto.randomUUID(),
-            applicationNumber: 'PH2026-DEMO-02',
-            shiftCode: 'SHIFT-1',
-            rawScore: 68.0,
-            incorrectCount: 12,
-            answerKeyVersion: 1,
-            submittedAtIso: '2026-12-01T10:05:00.000Z',
-            departmentCode: 'DEPT-02',
-          },
-          {
-            applicationId: crypto.randomUUID(),
-            candidateId: crypto.randomUUID(),
-            applicationNumber: 'PH2026-DEMO-03',
-            shiftCode: 'SHIFT-2',
-            rawScore: 76.25,
-            incorrectCount: 5,
-            answerKeyVersion: 1,
-            submittedAtIso: '2026-12-01T10:02:00.000Z',
-            departmentCode: 'DEPT-01',
-          },
-        ],
-      }),
-    });
-    const json = await res.json();
-    setNotice({
-      type: res.ok ? 'success' : 'error',
-      text: res.ok
-        ? `Drafted Revision v${json.revisionNumber} — meritHash ${String(json.meritHash).slice(0, 16)}...`
-        : (json.error?.message ?? 'Failed to create revision'),
-    });
-    setLoading(false);
-    await loadOverview();
+        },
+      );
+      setNotice({
+        type: 'success',
+        text: `Drafted Revision v${json.revisionNumber} — meritHash ${json.meritHash.slice(0, 16)}...`,
+      });
+      await loadOverview();
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof ApiError ? err.message : 'Failed to create revision.',
+      });
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handlePublish = async (revisionId: string) => {
     if (!session) return;
-    const res = await fetch(`/api/v1/admin/results/revisions/${revisionId}/publish`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.accessToken}`,
-      },
-      body: JSON.stringify({ requiredShifts: ['SHIFT-1'] }),
-    });
-    const json = await res.json();
-    setNotice({
-      type: res.ok ? 'success' : 'warning',
-      text: res.ok
-        ? `Published Revision v${json.revisionNumber}!`
-        : `${json.error?.code}: ${json.error?.message}`,
-    });
-    await loadOverview();
+    setLoading(true);
+    try {
+      const json = await apiRequest<{ revisionNumber: number }>(
+        `/api/v1/admin/results/revisions/${revisionId}/publish`,
+        {
+          method: 'POST',
+          token: session.accessToken,
+          body: { requiredShifts: ['SHIFT-1', 'SHIFT-2'] },
+        },
+      );
+      setNotice({ type: 'success', text: `Published Revision v${json.revisionNumber}!` });
+      await loadOverview();
+    } catch (err) {
+      setNotice({
+        type: 'warning',
+        text:
+          err instanceof ApiError ? `${err.code}: ${err.message}` : 'Failed to publish revision.',
+      });
+    } finally {
+      setLoading(false);
+    }
   };
 
   const handleRebuild = async (revisionId: string) => {
     if (!session) return;
-    const res = await fetch(`/api/v1/admin/results/revisions/${revisionId}/rebuild-merit`, {
-      method: 'POST',
-      headers: { Authorization: `Bearer ${session.accessToken}` },
-    });
-    const json = await res.json();
-    if (res.ok && json.exactMatch) {
-      void message.success('Merit list deleted & rebuilt with IDENTICAL SHA-256 hash!');
+    setLoading(true);
+    try {
+      const json = await apiRequest<{ exactMatch: boolean; rebuiltMeritHash: string }>(
+        `/api/v1/admin/results/revisions/${revisionId}/rebuild-merit`,
+        { method: 'POST', token: session.accessToken },
+      );
+      if (json.exactMatch) {
+        void message.success('Merit list deleted & rebuilt with IDENTICAL SHA-256 hash!');
+      }
+      setNotice({
+        type: json.exactMatch ? 'success' : 'error',
+        text: `Rebuild check: exactMatch=${String(json.exactMatch)} (${json.rebuiltMeritHash.slice(0, 16)}...)`,
+      });
+      await loadOverview();
+    } catch (err) {
+      setNotice({
+        type: 'error',
+        text: err instanceof ApiError ? err.message : 'Failed to rebuild merit list.',
+      });
+    } finally {
+      setLoading(false);
     }
-    setNotice({
-      type: res.ok && json.exactMatch ? 'success' : 'error',
-      text: `Rebuild check: exactMatch=${String(json.exactMatch)} (${String(json.rebuiltMeritHash).slice(0, 16)}...)`,
-    });
-    await loadOverview();
   };
 
   if (!canAccess) {
@@ -193,7 +202,15 @@ export function ResultsMeritPanel({ session }: { session: AuthSession | null }) 
 
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      {notice ? <Alert type={notice.type} showIcon closable message={notice.text} /> : null}
+      {notice ? (
+        <Alert
+          type={notice.type}
+          showIcon
+          closable
+          onClose={() => setNotice(null)}
+          message={notice.text}
+        />
+      ) : null}
       <Row gutter={[16, 16]}>
         <Col xs={24} md={8}>
           <Card size="small">

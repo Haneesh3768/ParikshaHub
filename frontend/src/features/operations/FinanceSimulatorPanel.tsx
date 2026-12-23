@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
+  App,
   Button,
   Card,
   Col,
@@ -12,9 +13,9 @@ import {
   Table,
   Tag,
   Typography,
-  message,
 } from 'antd';
 import { BugOutlined, ReloadOutlined } from '@ant-design/icons';
+import { ApiError, apiRequest } from '../../shared/api/client';
 import type { AuthSession, PaymentIntentData, SimulatorFailureConfig } from '../../types';
 
 const { Text, Paragraph } = Typography;
@@ -24,6 +25,7 @@ interface FinanceSimulatorPanelProps {
 }
 
 export function FinanceSimulatorPanel({ session }: FinanceSimulatorPanelProps) {
+  const { message } = App.useApp();
   const [applications, setApplications] = useState<Array<Record<string, unknown>>>([]);
   const [payments, setPayments] = useState<PaymentIntentData[]>([]);
   const [simFailures, setSimFailures] = useState<SimulatorFailureConfig | null>(null);
@@ -39,32 +41,32 @@ export function FinanceSimulatorPanel({ session }: FinanceSimulatorPanelProps) {
   const loadData = useCallback(async () => {
     if (!session) return;
     setLoading(true);
-    const headers = { Authorization: `Bearer ${session.accessToken}` };
     try {
       if (canViewApps) {
-        const res = await fetch('/api/v1/admin/applications?limit=25', { headers });
-        if (res.ok) {
-          const json = (await res.json()) as { applications: Array<Record<string, unknown>> };
-          setApplications(json.applications ?? []);
-        }
+        const json = await apiRequest<{ applications: Array<Record<string, unknown>> }>(
+          '/api/v1/admin/applications?limit=25',
+          { token: session.accessToken },
+        );
+        setApplications(json.applications ?? []);
       }
       if (canViewFinance) {
-        const [payRes, simRes] = await Promise.all([
-          fetch('/api/v1/admin/payments?limit=25', { headers }),
-          fetch('/api/v1/simulators/payment-gateway/failures', { headers }),
+        const [payJson, simJson] = await Promise.all([
+          apiRequest<{ payments: PaymentIntentData[] }>('/api/v1/admin/payments?limit=25', {
+            token: session.accessToken,
+          }),
+          apiRequest<SimulatorFailureConfig>('/api/v1/simulators/payment-gateway/failures', {
+            token: session.accessToken,
+          }),
         ]);
-        if (payRes.ok) {
-          const json = (await payRes.json()) as { payments: PaymentIntentData[] };
-          setPayments(json.payments ?? []);
-        }
-        if (simRes.ok) {
-          setSimFailures((await simRes.json()) as SimulatorFailureConfig);
-        }
+        setPayments(payJson.payments ?? []);
+        setSimFailures(simJson);
       }
+    } catch (err) {
+      void message.error(err instanceof ApiError ? err.message : 'Failed to load operations data.');
     } finally {
       setLoading(false);
     }
-  }, [canViewApps, canViewFinance, session]);
+  }, [canViewApps, canViewFinance, message, session]);
 
   useEffect(() => {
     void loadData();
@@ -72,21 +74,18 @@ export function FinanceSimulatorPanel({ session }: FinanceSimulatorPanelProps) {
 
   const updateSimulator = async (patch: Partial<SimulatorFailureConfig>) => {
     if (!session) return;
-    const res = await fetch('/api/v1/simulators/payment-gateway/failures', {
-      method: 'PUT',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${session.accessToken}`,
-      },
-      body: JSON.stringify(patch),
-    });
-    if (!res.ok) {
-      void message.error('Failed to update simulator config');
-      return;
+    try {
+      const next = await apiRequest<SimulatorFailureConfig>(
+        '/api/v1/simulators/payment-gateway/failures',
+        { method: 'PUT', token: session.accessToken, body: patch },
+      );
+      setSimFailures(next);
+      void message.success('Updated Payment Gateway Simulator failure profile');
+    } catch (err) {
+      void message.error(
+        err instanceof ApiError ? err.message : 'Failed to update simulator config.',
+      );
     }
-    const next = (await res.json()) as SimulatorFailureConfig;
-    setSimFailures(next);
-    void message.success('Updated Payment Gateway Simulator failure profile');
   };
 
   if (!canViewApps) {
@@ -127,12 +126,25 @@ export function FinanceSimulatorPanel({ session }: FinanceSimulatorPanelProps) {
                 Load Scenario 1 Preset
               </Button>
               <Button
-                onClick={() =>
-                  void fetch('/api/v1/simulators/payment-gateway/failures/reset', {
-                    method: 'POST',
-                    headers: { Authorization: `Bearer ${session!.accessToken}` },
-                  }).then(() => loadData())
-                }
+                onClick={() => {
+                  void (async () => {
+                    if (!session) return;
+                    try {
+                      await apiRequest('/api/v1/simulators/payment-gateway/failures/reset', {
+                        method: 'POST',
+                        token: session.accessToken,
+                      });
+                      void message.success('Simulator reset to normal mode.');
+                      await loadData();
+                    } catch (err) {
+                      void message.error(
+                        err instanceof ApiError
+                          ? err.message
+                          : 'Unable to reach simulator reset endpoint.',
+                      );
+                    }
+                  })();
+                }}
               >
                 Reset Normal
               </Button>

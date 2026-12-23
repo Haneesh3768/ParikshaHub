@@ -1,6 +1,11 @@
 import crypto from 'node:crypto';
 import { EVENT_TYPES, validateSheetImageBytes } from '@pariksha/contracts';
-import { enqueueOutboxEvent, withTransaction, type Pool } from '@pariksha/database';
+import {
+  enqueueOutboxEvent,
+  withAdvisoryLock,
+  withTransaction,
+  type Pool,
+} from '@pariksha/database';
 import type { Logger, ServiceMetrics } from '@pariksha/observability';
 import type { Clock } from '@pariksha/shared-config';
 import type { SheetObjectStorage } from './storage.js';
@@ -24,6 +29,15 @@ export class ScanningWorkerProcessor {
   ) {}
 
   async processBatch(batchId: string): Promise<ProcessBatchResult> {
+    return withAdvisoryLock(
+      this.pool,
+      `scanning:batch:${batchId}`,
+      () => this.executeBatchLocked(batchId),
+      { waitMs: 2_000 },
+    );
+  }
+
+  private async executeBatchLocked(batchId: string): Promise<ProcessBatchResult> {
     await this.pool.query(
       `UPDATE scanning.scanning_batches SET status = 'PROCESSING' WHERE id = $1::uuid`,
       [batchId],

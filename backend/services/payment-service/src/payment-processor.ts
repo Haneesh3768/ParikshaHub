@@ -598,6 +598,15 @@ export class PaymentProcessor {
       });
     } catch (err) {
       if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+        for (let attempt = 0; attempt < 20; attempt += 1) {
+          const raced = await this.prisma.refund.findUnique({
+            where: { idempotencyKey: refundIdemKey },
+          });
+          if (raced && raced.status !== 'PENDING') {
+            return { refund: raced, idempotentReplay: true };
+          }
+          await new Promise((resolve) => setTimeout(resolve, 25));
+        }
         const raced = await this.prisma.refund.findUnique({
           where: { idempotencyKey: refundIdemKey },
         });
