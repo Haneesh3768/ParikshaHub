@@ -23,6 +23,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
       - name: Build contracts before dependent packages
         run: pnpm --filter @pariksha/contracts build
+      - name: Refresh injected workspace package artifacts
+        run: pnpm install --frozen-lockfile
       - run: pnpm build
       - run: pnpm lint
       - run: pnpm typecheck
